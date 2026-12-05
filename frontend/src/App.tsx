@@ -82,7 +82,7 @@ function EmbeddedBacktesting() {
 // Main App
 // ---------------------------------------------------------------------------
 
-type AppTab = 'charts' | 'recommendations' | 'paper-trading' | 'live-trading';
+type AppTab = 'charts' | 'strategy-platform' | 'recommendations' | 'paper-trading' | 'live-trading';
 
 function App() {
   // Pathname-based routing for macOS WKWebView embedded views
@@ -97,6 +97,7 @@ function App() {
   if (pathname === '/backtesting') return <EmbeddedBacktesting />;
   const [activeTab, setActiveTab] = useState<AppTab>('charts');
   const [selectedSymbol, setSelectedSymbol] = useState('AAPL');
+  const [customTicker, setCustomTicker] = useState('');
   const [selectedHorizon, setSelectedHorizon] = useState('1D');
   const [startDate, setStartDate] = useState<Date>(() => {
     const d = new Date();
@@ -105,15 +106,19 @@ function App() {
   });
   const [endDate, setEndDate] = useState<Date>(new Date());
   const [backtestResult, setBacktestResult] = useState<BacktestResult | null>(null);
-  const symbols = ['AAPL', 'NVDA', 'TSLA', 'CRWD', 'MU', 'PLTR', 'AMD', 'GOOG'];
+  const defaultSymbols = ['AAPL', 'NVDA', 'TSLA', 'CRWD', 'MU', 'PLTR', 'AMD', 'GOOG'];
+  const symbols = defaultSymbols.includes(selectedSymbol)
+    ? defaultSymbols
+    : [selectedSymbol, ...defaultSymbols];
 
   const daysFromRange = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
 
   const tabNav = (
-    <div className="flex gap-2 mt-1">
-      {(['charts', 'recommendations', 'paper-trading', 'live-trading'] as AppTab[]).map((tab) => {
+    <div className="flex flex-wrap gap-2 mt-1">
+      {(['charts', 'strategy-platform', 'recommendations', 'paper-trading', 'live-trading'] as AppTab[]).map((tab) => {
         const labels: Record<AppTab, string> = {
           charts: 'Charts',
+          'strategy-platform': 'Strategy Builder',
           recommendations: 'Recommendations',
           'paper-trading': 'Paper Trading',
           'live-trading': 'Live Trading',
@@ -138,6 +143,27 @@ function App() {
       })}
     </div>
   );
+
+  if (activeTab === 'strategy-platform') {
+    return (
+      <div className="min-h-screen bg-gray-950 flex flex-col">
+        <div className="px-4 py-2 border-b border-gray-800 flex items-center justify-between bg-gray-900/60">
+          <span className="text-sm font-semibold text-white">
+            SwiftBolt <span className="text-blue-400">Strategy Platform</span>
+          </span>
+          <button
+            onClick={() => setActiveTab('charts')}
+            className="px-3 py-1 text-xs font-medium rounded border bg-gray-800 border-gray-700 text-gray-300 hover:text-white"
+          >
+            ← Charts
+          </button>
+        </div>
+        <div className="flex-1">
+          <StrategyPlatform />
+        </div>
+      </div>
+    );
+  }
 
   if (activeTab === 'recommendations') {
     return (
@@ -239,15 +265,43 @@ function App() {
         {/* Controls */}
         <div className="mb-6 flex flex-wrap gap-4 items-end">
           {/* Symbol */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-400">Symbol</label>
-            <select
-              value={selectedSymbol}
-              onChange={(e) => setSelectedSymbol(e.target.value)}
-              className="rounded bg-gray-800 px-3 py-2 text-white border border-gray-700 text-sm"
+          <div className="flex items-end gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-400">Symbol</label>
+              <select
+                value={selectedSymbol}
+                onChange={(e) => setSelectedSymbol(e.target.value)}
+                className="rounded bg-gray-800 px-3 py-2 text-white border border-gray-700 text-sm"
+              >
+                {symbols.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = customTicker.trim().toUpperCase().replace(/[^A-Z0-9./-]/g, '');
+                if (cleaned) {
+                  setSelectedSymbol(cleaned);
+                  setCustomTicker('');
+                }
+              }}
+              className="flex items-end gap-1"
             >
-              {symbols.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+              <input
+                type="text"
+                value={customTicker}
+                onChange={(e) => setCustomTicker(e.target.value)}
+                placeholder="Any ticker..."
+                aria-label="Custom ticker symbol"
+                className="w-28 rounded bg-gray-800 px-2.5 py-2 text-white border border-gray-700 text-sm placeholder-gray-500 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded bg-gray-800 hover:bg-gray-700 px-2.5 py-2 text-xs font-medium text-gray-300 border border-gray-700"
+              >
+                Go
+              </button>
+            </form>
           </div>
 
           {/* Timeframe */}
