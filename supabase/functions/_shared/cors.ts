@@ -28,6 +28,12 @@
  *    - "staging": Staging + localhost
  *    - "development" (default): Localhost only
  */
+const TAURI_DESKTOP_ORIGINS = [
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+  "tauri://localhost",
+];
+
 export const getAllowedOrigins = (): string[] => {
   const envOrigins = Deno.env.get("ALLOWED_ORIGINS");
   if (envOrigins) {
@@ -41,6 +47,7 @@ export const getAllowedOrigins = (): string[] => {
       "https://swiftbolt.app",
       "https://app.swiftbolt.app",
       "https://www.swiftbolt.app",
+      ...TAURI_DESKTOP_ORIGINS,
     ];
   } else if (env === "staging") {
     return [
@@ -49,6 +56,8 @@ export const getAllowedOrigins = (): string[] => {
       "http://localhost:3000",
       "http://localhost:5173",
       "http://localhost:8080",
+      "http://localhost:8081",
+      ...TAURI_DESKTOP_ORIGINS,
     ];
   } else {
     // Development
@@ -61,6 +70,7 @@ export const getAllowedOrigins = (): string[] => {
       "http://127.0.0.1:5173",
       "http://127.0.0.1:8080",
       "http://127.0.0.1:8081",
+      ...TAURI_DESKTOP_ORIGINS,
     ];
   }
 };
