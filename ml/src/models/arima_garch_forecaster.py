@@ -497,11 +497,11 @@ class ArimaGarchForecaster:
             self.train(df)
         else:
             # Refit on new data
-            returns = df["close"].pct_change().dropna()
+            returns = df["close"].pct_change().dropna().reset_index(drop=True)
             try:
                 arima_model = ARIMA(returns, order=self.arima_order)
                 self.fitted_arima = arima_model.fit()
-                self.garch_model.fit(pd.Series(self.fitted_arima.resid))
+                self.garch_model.fit(pd.Series(np.asarray(self.fitted_arima.resid)))
             except Exception as e:
                 logger.warning("Refit failed: %s", e)
 
@@ -532,7 +532,7 @@ class ArimaGarchForecaster:
             "arima_order": self.arima_order,
             "forecast_return": prediction["forecast_return"],
             "forecast_volatility": prediction["forecast_volatility"],
-            "diagnostics": prediction["diagnostics"],
+            "diagnostics": prediction.get("diagnostics", {}),
         }
 
     def _generate_forecast_points(
