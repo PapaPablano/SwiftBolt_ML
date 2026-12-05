@@ -58,12 +58,16 @@ serve(async (req) => {
   }
   const callerKey = req.headers.get("x-sb-gateway-key") ??
     req.headers.get("X-SB-Gateway-Key") ?? "";
-  if (callerKey !== gatewayKey) {
+  const encoder = new TextEncoder();
+  const a = encoder.encode(callerKey);
+  const b = encoder.encode(gatewayKey);
+  let mismatch = a.length ^ b.length;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    mismatch |= a[i] ^ b[i];
+  }
+  if (mismatch !== 0) {
     console.warn("[train-model] Invalid or missing X-SB-Gateway-Key");
-    return new Response(
-      JSON.stringify({ error: "Unauthorized" }),
-      { status: 401, headers: { "Content-Type": "application/json" } },
-    );
+    return corsResponse({ error: "Unauthorized" }, 401, origin);
   }
 
   try {
@@ -72,14 +76,16 @@ serve(async (req) => {
     if (!request.symbol) {
       return corsResponse(
         { error: "symbol is required" },
-        { status: 400 },
+        400,
+        origin,
       );
     }
 
     if (!/^[A-Z0-9./\-]{1,20}$/i.test(request.symbol)) {
       return corsResponse(
         { error: "Invalid symbol format" },
-        { status: 400 },
+        400,
+        origin,
       );
     }
 
@@ -96,14 +102,13 @@ serve(async (req) => {
       },
     );
 
-    return corsResponse(response);
+    return corsResponse(response, 200, origin);
   } catch (error) {
     console.error("Error training model:", error);
     return corsResponse(
-      {
-        error: error instanceof Error ? error.message : "Unknown error",
-      },
-      { status: 500 },
+      { error: "An internal error occurred" },
+      500,
+      origin,
     );
   }
 });

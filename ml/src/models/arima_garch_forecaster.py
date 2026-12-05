@@ -109,7 +109,16 @@ class ArimaGarchForecaster:
         freq = series.index.freq or pd.infer_freq(series.index)
         series = series.copy()
         if freq is None:
-            series.index = pd.DatetimeIndex(series.index)
+            end_ts = (
+                series.index[-1]
+                if len(series) > 0 and pd.notna(series.index[-1])
+                else pd.Timestamp.now()
+            )
+            series.index = pd.date_range(
+                end=end_ts,
+                periods=len(series),
+                freq="B",
+            )
             return series
         series.index = pd.DatetimeIndex(series.index, freq=freq)
         return series
@@ -159,7 +168,7 @@ class ArimaGarchForecaster:
                 if p == 0 and q == 0:
                     continue
                 try:
-                    model = ARIMA(returns, order=(p, d, q))
+                    model = ARIMA(returns.reset_index(drop=True), order=(p, d, q))
                     fitted = model.fit()
                     if fitted.aic < best_aic:
                         best_aic = fitted.aic
@@ -204,10 +213,10 @@ class ArimaGarchForecaster:
         if self.auto_select_order:
             self.arima_order = self._select_arima_order(returns)
 
-        # Fit ARIMA
+        # Fit ARIMA using a RangeIndex so statsmodels get_forecast() never fails on DatetimeIndex freq
         logger.info("Fitting ARIMA%s model...", self.arima_order)
         try:
-            arima_model = ARIMA(returns, order=self.arima_order)
+            arima_model = ARIMA(returns.reset_index(drop=True), order=self.arima_order)
             self.fitted_arima = arima_model.fit()
 
             arima_aic = self.fitted_arima.aic
@@ -226,7 +235,7 @@ class ArimaGarchForecaster:
         logger.info("Fitting GARCH(1,1) on residuals...")
         try:
             residuals = pd.Series(
-                self.fitted_arima.resid,
+                np.asarray(self.fitted_arima.resid),
                 index=returns.index[-len(self.fitted_arima.resid) :],
             )
             self.garch_model.fit(residuals)
@@ -290,8 +299,11 @@ class ArimaGarchForecaster:
         if self.fitted_arima is None:
             return
 
-        # Get in-sample predictions
-        fitted_values = self.fitted_arima.fittedvalues
+        # Get in-sample predictions aligned to returns index
+        fitted_values = pd.Series(
+            np.asarray(self.fitted_arima.fittedvalues),
+            index=returns.index[-len(self.fitted_arima.fittedvalues) :],
+        )
 
         # Classify predictions and actuals
         pred_labels = self._classify_returns(fitted_values)
@@ -347,7 +359,7 @@ class ArimaGarchForecaster:
         if df is not None and "close" in df.columns:
             returns = self._build_returns_series(df)
             try:
-                arima_model = ARIMA(returns, order=self.arima_order)
+                arima_model = ARIMA(returns.reset_index(drop=True), order=self.arima_order)
                 self.fitted_arima = arima_model.fit()
             except Exception as e:
                 logger.warning("Refit failed: %s. Using original model.", e)
@@ -485,11 +497,11 @@ class ArimaGarchForecaster:
             self.train(df)
         else:
             # Refit on new data
-            returns = df["close"].pct_change().dropna()
+            returns = df["close"].pct_change().dropna().reset_index(drop=True)
             try:
                 arima_model = ARIMA(returns, order=self.arima_order)
                 self.fitted_arima = arima_model.fit()
-                self.garch_model.fit(pd.Series(self.fitted_arima.resid))
+                self.garch_model.fit(pd.Series(np.asarray(self.fitted_arima.resid)))
             except Exception as e:
                 logger.warning("Refit failed: %s", e)
 
@@ -520,7 +532,7 @@ class ArimaGarchForecaster:
             "arima_order": self.arima_order,
             "forecast_return": prediction["forecast_return"],
             "forecast_volatility": prediction["forecast_volatility"],
-            "diagnostics": prediction["diagnostics"],
+            "diagnostics": prediction.get("diagnostics", {}),
         }
 
     def _generate_forecast_points(

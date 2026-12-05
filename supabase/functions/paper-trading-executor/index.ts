@@ -652,12 +652,14 @@ async function executePaperTradingCycle(
   supabase: any,
   symbol: string,
   timeframe: string,
+  userId: string,
 ): Promise<ExecutionResult[]> {
   try {
-    // 1. Fetch active strategies for this symbol/timeframe
+    // 1. Fetch active strategies for this user + symbol/timeframe
     const { data: strategies, error: stratError } = await supabase
       .from("strategy_user_strategies")
       .select("id, name, config, is_active, paper_trading_enabled")
+      .eq("user_id", userId)
       .eq("symbol_id", symbol)
       .eq("timeframe", timeframe)
       .eq("paper_trading_enabled", true);
@@ -669,7 +671,7 @@ async function executePaperTradingCycle(
           success: false,
           error: {
             type: "database_error",
-            reason: stratError.message,
+            reason: "Failed to fetch strategies",
           },
         },
       ];
@@ -684,23 +686,24 @@ async function executePaperTradingCycle(
       ];
     }
 
-    // 2. Fetch latest market data (ONCE - reuse for all strategies)
+    // 2. Fetch latest realized market data (exclude forecast bars)
     const { data: bars, error: barError } = await supabase
       .from("ohlc_bars_v2")
       .select("ts, open, high, low, close, volume")
       .eq("symbol_id", symbol)
       .eq("timeframe", timeframe)
+      .eq("is_forecast", false)
       .order("ts", { ascending: false })
       .limit(100);
 
-    if (barError || !bars) {
+    if (barError || !bars || bars.length === 0) {
       console.error("Failed to fetch market data:", barError);
       return [
         {
           success: false,
           error: {
             type: "invalid_market_data",
-            reason: barError?.message || "No bars found",
+            reason: "No realized market data bars found",
           },
         },
       ];
@@ -724,12 +727,12 @@ async function executePaperTradingCycle(
       console.warn("Market data validation warnings:", validation.errors);
     }
 
-    // 3. Update current_price on all open positions for this symbol so the native
-    //    dashboard can display live unrealised P&L without a separate price fetch.
+    // 3. Update current_price on this user's open positions for this symbol
     const latestClose = sortedBars[sortedBars.length - 1].close;
     await supabase
       .from("paper_trading_positions")
       .update({ current_price: latestClose })
+      .eq("user_id", userId)
       .eq("symbol_id", symbol)
       .eq("status", "open");
 
@@ -1068,18 +1071,16 @@ Deno.serve(async (req) => {
     // Manual close-position action — allows native clients to close positions on demand.
     if (action === "close_position") {
       const { position_id, exit_price } = body;
-      if (!position_id || typeof exit_price !== "number") {
-        return errorResponse(
-          "position_id and exit_price are required",
-          400,
-          origin,
-        );
+      if (!position_id) {
+        return errorResponse("position_id is required", 400, origin);
       }
 
       // Fetch position — verify ownership via user_id
       const { data: pos, error: fetchErr } = await supabase
         .from("paper_trading_positions")
-        .select("id, user_id, direction, entry_price, quantity, status")
+        .select(
+          "id, user_id, symbol_id, direction, entry_price, current_price, quantity, status",
+        )
         .eq("id", position_id)
         .eq("user_id", user.id)
         .eq("status", "open")
@@ -1093,17 +1094,67 @@ Deno.serve(async (req) => {
         );
       }
 
+      // Derive exit price server-side from latest realized market bar to prevent P&L fabrication
+      let resolvedExitPrice: number | null = null;
+      if (pos.symbol_id) {
+        const { data: latestBar } = await supabase
+          .from("ohlc_bars_v2")
+          .select("close")
+          .eq("symbol_id", pos.symbol_id)
+          .eq("is_forecast", false)
+          .order("ts", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (
+          latestBar && typeof latestBar.close === "number" &&
+          latestBar.close > 0
+        ) {
+          resolvedExitPrice = latestBar.close;
+        }
+      }
+
+      if (resolvedExitPrice === null) {
+        if (typeof pos.current_price === "number" && pos.current_price > 0) {
+          resolvedExitPrice = pos.current_price;
+        } else if (
+          typeof exit_price === "number" &&
+          Number.isFinite(exit_price) &&
+          exit_price > 0
+        ) {
+          // Fallback only if no server-side bar/current_price exists; bound within 50% of entry
+          const maxDeviation = pos.entry_price * 0.5;
+          if (Math.abs(exit_price - pos.entry_price) > maxDeviation) {
+            return errorResponse(
+              "exit_price deviates too far from entry_price",
+              400,
+              origin,
+            );
+          }
+          resolvedExitPrice = exit_price;
+        } else {
+          return errorResponse(
+            "Unable to determine valid market exit_price",
+            400,
+            origin,
+          );
+        }
+      }
+
       const pnl = pos.direction === "long"
-        ? (exit_price - pos.entry_price) * pos.quantity
-        : (pos.entry_price - exit_price) * pos.quantity;
+        ? (resolvedExitPrice - pos.entry_price) * pos.quantity
+        : (pos.entry_price - resolvedExitPrice) * pos.quantity;
 
       const result = await closePosition(
         supabase,
         pos as PaperPosition,
-        exit_price,
+        resolvedExitPrice,
         "MANUAL",
       );
-      return corsResponse({ ...result, pnl }, 200, origin);
+      return corsResponse(
+        { ...result, exit_price: resolvedExitPrice, pnl },
+        200,
+        origin,
+      );
     }
 
     const { symbol, timeframe } = body;
@@ -1112,8 +1163,13 @@ Deno.serve(async (req) => {
       return errorResponse("symbol and timeframe are required", 400, origin);
     }
 
-    // Execute paper trading cycle
-    const results = await executePaperTradingCycle(supabase, symbol, timeframe);
+    // Execute paper trading cycle scoped to authenticated user
+    const results = await executePaperTradingCycle(
+      supabase,
+      symbol,
+      timeframe,
+      user.id,
+    );
 
     // Count successes/failures
     const successCount = results.filter((r) => r.success).length;

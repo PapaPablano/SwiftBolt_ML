@@ -184,12 +184,12 @@ async def get_unified_validation(
 
     except ValueError as e:
         logger.error(f"Validation error: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail="Invalid validation parameters")
     except Exception as e:
         logger.error(f"Unexpected error: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to compute validation: {str(e)}",
+            detail="Failed to compute validation",
         )
 
 
@@ -310,11 +310,13 @@ async def get_validation_history(
             },
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error fetching history for {symbol}: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to retrieve history: {str(e)}",
+            detail="Failed to retrieve history",
         )
 
 
@@ -408,7 +410,7 @@ async def get_drift_alerts(
         logger.error(f"Error fetching drift alerts: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to retrieve drift alerts: {str(e)}",
+            detail="Failed to retrieve drift alerts",
         )
 
 

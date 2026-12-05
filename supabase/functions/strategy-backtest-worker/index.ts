@@ -3,6 +3,7 @@
 // Presets (supertrend_ai, sma_crossover, buy_and_hold) are translated to condition configs.
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
+import { getCorsHeaders } from "../_shared/cors.ts";
 import { getSupabaseClient } from "../_shared/supabase-client.ts";
 import {
   type ConditionGroup,
@@ -765,14 +766,11 @@ function getPresetConfig(presetName: string): StrategyConfig {
 // ─── Request handler ──────────────────────────────────────────────────────────
 
 serve(async (req: Request): Promise<Response> => {
+  const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, X-SB-Gateway-Key",
-      },
+      headers: getCorsHeaders(origin),
     });
   }
 

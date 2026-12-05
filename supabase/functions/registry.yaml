@@ -96,13 +96,6 @@ functions:
     schema: null
     description: "Continuous futures contract OHLCV data"
 
-  - name: seed-futures
-    method: POST
-    auth: anon
-    consumers: internal
-    schema: null
-    description: "One-time seed of futures root metadata (temporary)"
-
   - name: sync-futures-bars
     method: POST
     auth: anon
@@ -116,20 +109,6 @@ functions:
     consumers: cron
     schema: null
     description: "Sync futures contract metadata and rolls"
-
-  - name: apply-futures-migration
-    method: POST
-    auth: anon
-    consumers: internal
-    schema: null
-    description: "Apply futures-related schema migrations"
-
-  - name: test-alpaca-futures
-    method: POST
-    auth: anon
-    consumers: internal
-    schema: null
-    description: "Test Alpaca futures API connectivity (diagnostic)"
 
   # ── Strategies ────────────────────────────────────────────────────────
 
@@ -406,13 +385,6 @@ functions:
     schema: null
     description: "Retroactively adjust OHLCV bars for stock splits"
 
-  - name: apply-h1-fix
-    method: POST
-    auth: anon
-    consumers: internal
-    schema: null
-    description: "Apply 1-hour bar aggregation fix"
-
   # ── User Management ───────────────────────────────────────────────────
 
   - name: user-refresh
@@ -421,12 +393,3 @@ functions:
     consumers: client
     schema: _shared/schemas/user-refresh.schema.json
     description: "Comprehensive data refresh triggered by user for a symbol"
-
-  # ── Diagnostics (non-production) ──────────────────────────────────────
-
-  - name: test-polygon
-    method: POST
-    auth: anon
-    consumers: internal
-    schema: null
-    description: "Test Polygon.io API connectivity (diagnostic)"

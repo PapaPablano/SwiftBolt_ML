@@ -206,6 +206,20 @@ async function handleUpdate(
 
   const body = await req.json();
 
+  const hasLiveUpdates = body.live_trading_enabled !== undefined ||
+    body.live_risk_pct !== undefined ||
+    body.live_daily_loss_limit_pct !== undefined ||
+    body.live_max_positions !== undefined ||
+    body.live_max_position_pct !== undefined ||
+    body.live_trading_paused !== undefined;
+
+  if (hasLiveUpdates && !userId) {
+    return errorResponse(
+      "Authentication required to modify live trading settings",
+      401,
+    );
+  }
+
   const updates: Record<string, unknown> = {};
   if (body.name !== undefined) updates.name = body.name;
   if (body.description !== undefined) updates.description = body.description;
@@ -215,21 +229,68 @@ async function handleUpdate(
     updates.paper_trading_enabled = body.paper_trading_enabled;
   }
   if (body.live_trading_enabled !== undefined) {
+    if (typeof body.live_trading_enabled !== "boolean") {
+      return errorResponse("live_trading_enabled must be a boolean", 400);
+    }
     updates.live_trading_enabled = body.live_trading_enabled;
   }
   if (body.live_risk_pct !== undefined) {
+    if (
+      typeof body.live_risk_pct !== "number" ||
+      !Number.isFinite(body.live_risk_pct) ||
+      body.live_risk_pct <= 0 ||
+      body.live_risk_pct > 25
+    ) {
+      return errorResponse("live_risk_pct must be between 0 and 25", 400);
+    }
     updates.live_risk_pct = body.live_risk_pct;
   }
   if (body.live_daily_loss_limit_pct !== undefined) {
+    if (
+      typeof body.live_daily_loss_limit_pct !== "number" ||
+      !Number.isFinite(body.live_daily_loss_limit_pct) ||
+      body.live_daily_loss_limit_pct <= 0 ||
+      body.live_daily_loss_limit_pct > 50
+    ) {
+      return errorResponse(
+        "live_daily_loss_limit_pct must be between 0 and 50",
+        400,
+      );
+    }
     updates.live_daily_loss_limit_pct = body.live_daily_loss_limit_pct;
   }
   if (body.live_max_positions !== undefined) {
+    if (
+      typeof body.live_max_positions !== "number" ||
+      !Number.isInteger(body.live_max_positions) ||
+      body.live_max_positions < 1 ||
+      body.live_max_positions > 100
+    ) {
+      return errorResponse(
+        "live_max_positions must be an integer between 1 and 100",
+        400,
+      );
+    }
     updates.live_max_positions = body.live_max_positions;
   }
   if (body.live_max_position_pct !== undefined) {
+    if (
+      typeof body.live_max_position_pct !== "number" ||
+      !Number.isFinite(body.live_max_position_pct) ||
+      body.live_max_position_pct <= 0 ||
+      body.live_max_position_pct > 100
+    ) {
+      return errorResponse(
+        "live_max_position_pct must be between 0 and 100",
+        400,
+      );
+    }
     updates.live_max_position_pct = body.live_max_position_pct;
   }
   if (body.live_trading_paused !== undefined) {
+    if (typeof body.live_trading_paused !== "boolean") {
+      return errorResponse("live_trading_paused must be a boolean", 400);
+    }
     updates.live_trading_paused = body.live_trading_paused;
   }
 

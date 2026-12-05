@@ -56,8 +56,8 @@ Tested successfully with curl:
 ```bash
 curl --request GET \
   --url 'https://data.alpaca.markets/v2/stocks/bars?symbols=TSLA&timeframe=15Min&...' \
-  --header 'APCA-API-KEY-ID: AK7VELM3TFKFFRKLHCEUYGTDTI' \
-  --header 'APCA-API-SECRET-KEY: EwkQJyu5qMMKn38WXsmJWKAF7CV6YZ7FmJ56MwUnjH96'
+  --header 'APCA-API-KEY-ID: <ALPACA_API_KEY>' \
+  --header 'APCA-API-SECRET-KEY: <ALPACA_API_SECRET>'
 ```
 
 **Result:** ✅ Returns 65 bars of TSLA data

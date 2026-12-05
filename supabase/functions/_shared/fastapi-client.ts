@@ -57,6 +57,11 @@ export async function callFastApi<T>(
 
   console.log(`[FastAPI] Calling ${url}`);
 
+  const apiKey = Deno.env.get("FASTAPI_API_KEY");
+  const authHeaders: Record<string, string> = apiKey
+    ? { "X-API-Key": apiKey }
+    : {};
+
   try {
     const response = await fetchWithTimeout(
       url,
@@ -64,6 +69,7 @@ export async function callFastApi<T>(
         ...options,
         headers: {
           "Content-Type": "application/json",
+          ...authHeaders,
           ...options.headers,
         },
       },
