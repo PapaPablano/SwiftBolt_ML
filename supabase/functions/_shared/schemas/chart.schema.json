@@ -120,7 +120,13 @@
     },
     "MLSummary": {
       "type": "object",
-      "required": ["overallLabel", "confidence", "horizons", "srLevels", "srDensity"],
+      "required": [
+        "overallLabel",
+        "confidence",
+        "horizons",
+        "srLevels",
+        "srDensity"
+      ],
       "additionalProperties": true,
       "properties": {
         "overallLabel": {
@@ -210,10 +216,19 @@
         "trendConfidence": { "type": ["number", "null"] },
         "stopLevel": { "type": ["number", "null"] },
         "trendDurationBars": { "type": ["integer", "null"] },
-        "rsi": { "type": ["number", "null"], "description": "Relative Strength Index (0-100)" },
-        "adx": { "type": ["number", "null"], "description": "Average Directional Index" },
+        "rsi": {
+          "type": ["number", "null"],
+          "description": "Relative Strength Index (0-100)"
+        },
+        "adx": {
+          "type": ["number", "null"],
+          "description": "Average Directional Index"
+        },
         "macdHistogram": { "type": ["number", "null"] },
-        "kdjJ": { "type": ["number", "null"], "description": "KDJ oscillator J-line value" }
+        "kdjJ": {
+          "type": ["number", "null"],
+          "description": "KDJ oscillator J-line value"
+        }
       }
     },
     "ChartMeta": {
@@ -229,36 +244,66 @@
       ],
       "additionalProperties": true,
       "properties": {
-        "lastBarTs": { "type": ["string", "null"], "description": "ISO timestamp of the last actual (non-forecast) bar" },
+        "lastBarTs": {
+          "type": ["string", "null"],
+          "description": "ISO timestamp of the last actual (non-forecast) bar"
+        },
         "dataStatus": {
           "type": "string",
           "enum": ["fresh", "stale", "refreshing"],
           "description": "Current data freshness status"
         },
         "isMarketOpen": { "type": "boolean" },
-        "totalBars": { "type": "integer", "description": "Total number of bars returned" },
+        "totalBars": {
+          "type": "integer",
+          "description": "Total number of bars returned"
+        },
         "requestedRange": {
           "type": "object",
           "required": ["start", "end"],
           "additionalProperties": true,
           "properties": {
-            "start": { "type": "string", "description": "ISO 8601 range start" },
+            "start": {
+              "type": "string",
+              "description": "ISO 8601 range start"
+            },
             "end": { "type": "string", "description": "ISO 8601 range end" }
           }
         },
-        "latestForecastRunAt": { "type": ["string", "null"], "description": "ISO timestamp of the most recent ML forecast run" },
-        "hasPendingSplits": { "type": "boolean", "description": "True if unapplied stock splits exist" }
+        "latestForecastRunAt": {
+          "type": ["string", "null"],
+          "description": "ISO timestamp of the most recent ML forecast run"
+        },
+        "hasPendingSplits": {
+          "type": "boolean",
+          "description": "True if unapplied stock splits exist"
+        }
       }
     },
     "DataQuality": {
       "type": "object",
-      "required": ["dataAgeHours", "isStale", "slaHours", "sufficientForML", "barCount"],
+      "required": [
+        "dataAgeHours",
+        "isStale",
+        "slaHours",
+        "sufficientForML",
+        "barCount"
+      ],
       "additionalProperties": true,
       "properties": {
-        "dataAgeHours": { "type": ["number", "null"], "description": "Hours since the latest bar timestamp" },
+        "dataAgeHours": {
+          "type": ["number", "null"],
+          "description": "Hours since the latest bar timestamp"
+        },
         "isStale": { "type": "boolean" },
-        "slaHours": { "type": "number", "description": "Maximum acceptable data age in hours" },
-        "sufficientForML": { "type": "boolean", "description": "Whether enough bars exist for ML inference" },
+        "slaHours": {
+          "type": "number",
+          "description": "Maximum acceptable data age in hours"
+        },
+        "sufficientForML": {
+          "type": "boolean",
+          "description": "Whether enough bars exist for ML inference"
+        },
         "barCount": { "type": "integer" }
       }
     },
@@ -274,7 +319,13 @@
     },
     "FuturesMetadata": {
       "type": "object",
-      "required": ["requested_symbol", "resolved_symbol", "is_continuous", "root_id", "expiry_info"],
+      "required": [
+        "requested_symbol",
+        "resolved_symbol",
+        "is_continuous",
+        "root_id",
+        "expiry_info"
+      ],
       "additionalProperties": true,
       "properties": {
         "requested_symbol": { "type": "string" },

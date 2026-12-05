@@ -87,7 +87,10 @@
       "additionalProperties": true,
       "properties": {
         "id": { "type": "string", "description": "UUID primary key" },
-        "user_id": { "type": ["string", "null"], "description": "Owner user ID (null for anonymous)" },
+        "user_id": {
+          "type": ["string", "null"],
+          "description": "Owner user ID (null for anonymous)"
+        },
         "name": { "type": "string" },
         "description": { "type": ["string", "null"] },
         "config": { "$ref": "#/definitions/StrategyConfig" },
@@ -105,7 +108,12 @@
     },
     "StrategyConfig": {
       "type": "object",
-      "required": ["entry_conditions", "exit_conditions", "filters", "parameters"],
+      "required": [
+        "entry_conditions",
+        "exit_conditions",
+        "filters",
+        "parameters"
+      ],
       "additionalProperties": true,
       "properties": {
         "entry_conditions": {
