@@ -3,6 +3,7 @@
 // Fetches today's m15/h1/h4 bars from Alpaca for all watchlist symbols.
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { getCorsHeaders } from "../_shared/cors.ts";
 import { getSupabaseClient } from "../_shared/supabase-client.ts";
 import { AlpacaClient } from "../_shared/providers/alpaca-client.ts";
 import { TokenBucketRateLimiter } from "../_shared/rate-limiter/token-bucket.ts";
@@ -10,12 +11,6 @@ import { MemoryCache } from "../_shared/cache/memory-cache.ts";
 
 const TIMEFRAMES_TO_REFRESH = ["m15", "h1", "h4"] as const;
 const MULTI_SYMBOL_BATCH_SIZE = 50; // Alpaca supports up to 100 per request
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-sb-gateway-key",
-};
 
 // Supabase FK join returns symbols as array for non-unique FKs
 interface WatchlistRow {
@@ -42,6 +37,7 @@ function getMarketOpenUTCToday(): Date {
 }
 
 serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req.headers.get("origin"));
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });

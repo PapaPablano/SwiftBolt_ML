@@ -5,18 +5,13 @@
 // m15 bars: stored for chart display (replaces unreliable GH Actions cron).
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { getCorsHeaders } from "../_shared/cors.ts";
 import { getSupabaseClient } from "../_shared/supabase-client.ts";
 import { AlpacaClient } from "../_shared/providers/alpaca-client.ts";
 import { TokenBucketRateLimiter } from "../_shared/rate-limiter/token-bucket.ts";
 import { MemoryCache } from "../_shared/cache/memory-cache.ts";
 
 const MULTI_SYMBOL_BATCH_SIZE = 100; // Alpaca supports up to 100 per multi-bar request
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-sb-gateway-key",
-};
 
 // Supabase FK join returns symbols as array for non-unique FKs
 interface WatchlistRow {
@@ -36,6 +31,7 @@ function isResolvedSymbol(
 }
 
 serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req.headers.get("origin"));
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }

@@ -1,14 +1,12 @@
 // Simple trigger endpoint for backfill worker
 // Call this from an external cron service (GitHub Actions, cron-job.org, etc.)
-// No authentication required since it just triggers the worker
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
+import { getCorsHeaders } from "../_shared/cors.ts";
 
 Deno.serve(async (req: Request) => {
+  const origin = req.headers.get("origin");
+  const corsHeaders = getCorsHeaders(origin);
+
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -73,11 +71,10 @@ Deno.serve(async (req: Request) => {
     );
   } catch (error: unknown) {
     console.error("[TriggerBackfill] Error:", error);
-    const message = error instanceof Error ? error.message : String(error);
     return new Response(
       JSON.stringify({
         success: false,
-        error: message,
+        error: "An internal error occurred",
         timestamp: new Date().toISOString(),
       }),
       {

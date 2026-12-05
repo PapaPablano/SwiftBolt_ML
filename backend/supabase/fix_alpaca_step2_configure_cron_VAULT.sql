@@ -65,11 +65,11 @@ where name = 'service_role';
 -- UNCOMMENT and replace 'your-actual-service-role-key' with your real key
 -- Get your key from: Supabase Dashboard → Project Settings → API → service_role
 
-select vault.create_secret(
-   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5Z2ZsYWVtdG13aXdhdmljbGtzIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTIxMTMzNiwiZXhwIjoyMDgwNzg3MzM2fQ.YajeNHOQ63uBDDZhJ2YYHK7L-BKmnZAviDqrlk2TQxU',  -- The actual key value
-   'service_role',                   -- Secret name
-   'Service role key for orchestrator cron job'  -- Description (optional)
- );
+-- select vault.create_secret(
+--    '<YOUR_SUPABASE_SERVICE_ROLE_KEY>',  -- Replace with actual key from Supabase Dashboard
+--    'service_role',                      -- Secret name
+--    'Service role key for orchestrator cron job'  -- Description (optional)
+--  );
 
 -- ⚠️ SECURITY NOTE: After running the above ONCE, immediately comment it out
 -- to prevent accidentally re-running with the key visible in SQL history

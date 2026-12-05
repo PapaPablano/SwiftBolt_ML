@@ -9,9 +9,9 @@ create table if not exists backfill_config (
   updated_at timestamptz default now()
 );
 
--- Insert the service role key (replace with your actual key)
+-- Insert the service role key (configure via Vault or Dashboard; never commit live keys)
 insert into backfill_config (key, value)
-values ('service_role_key', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5Z2ZsYWVtdG13aXdhdmljbGtzIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTIxMTMzNiwiZXhwIjoyMDgwNzg3MzM2fQ.YajeNHOQ63uBDDZhJ2YYHK7L-BKmnZAviDqrlk2TQxU')
+values ('service_role_key', '<REDACTED_SET_VIA_SUPABASE_VAULT>')
 on conflict (key) do update set value = excluded.value, updated_at = now();
 
 -- RLS: Only service_role can read this table

@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getCorsHeaders } from "../_shared/cors.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
 };
@@ -42,9 +42,23 @@ interface TradingAction {
   priority: number;
 }
 
+function withCors(response: Response, origin: string | null): Response {
+  const headers = new Headers(response.headers);
+  const allowedHeaders = getCorsHeaders(origin);
+  for (const [k, v] of Object.entries(allowedHeaders)) {
+    headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 Deno.serve(async (req) => {
+  const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response(null, { status: 204, headers: getCorsHeaders(origin) });
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -55,20 +69,26 @@ Deno.serve(async (req) => {
     // Auth check
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Missing authorization" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return withCors(
+        new Response(JSON.stringify({ error: "Missing authorization" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+        origin,
+      );
     }
 
     const { data: { user }, error: authError } = await supabase.auth.getUser(
       authHeader.replace("Bearer ", ""),
     );
     if (authError || !user) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return withCors(
+        new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+        origin,
+      );
     }
 
     const url = new URL(req.url);
@@ -76,26 +96,39 @@ Deno.serve(async (req) => {
     const method = req.method;
 
     // Route handling
+    let response: Response;
     if (path === "" || path === "/") {
-      return handleStrategies(req, supabase, user.id, method);
+      response = await handleStrategies(req, supabase, user.id, method);
     } else if (path === "/execute") {
-      return handleExecute(req, supabase, user.id);
+      response = await handleExecute(req, supabase, user.id);
     } else if (path === "/auth") {
-      return handleAuth(req, supabase, user.id);
+      response = await handleAuth(req, supabase, user.id);
     } else if (path.match(/^\/[\w-]+$/)) {
       const strategyId = path.slice(1);
-      return handleStrategyById(req, supabase, user.id, strategyId, method);
+      response = await handleStrategyById(
+        req,
+        supabase,
+        user.id,
+        strategyId,
+        method,
+      );
+    } else {
+      response = new Response(JSON.stringify({ error: "Not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
     }
 
-    return new Response(JSON.stringify({ error: "Not found" }), {
-      status: 404,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return withCors(response, origin);
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    console.error("[ts-strategies] Unexpected error:", error);
+    return withCors(
+      new Response(JSON.stringify({ error: "An internal error occurred" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      }),
+      origin,
+    );
   }
 });
 

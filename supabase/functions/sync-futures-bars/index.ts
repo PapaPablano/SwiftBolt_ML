@@ -2,7 +2,7 @@
 // Backfills OHLC bars for futures contracts using Polygon API directly
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
-import { corsResponse } from "../_shared/cors.ts";
+import { corsResponse, handlePreflight } from "../_shared/cors.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 interface SyncBarsRequest {
@@ -25,10 +25,7 @@ serve(async (req: Request): Promise<Response> => {
   const origin = req.headers.get("origin");
 
   if (req.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: { "Access-Control-Allow-Origin": origin || "*" },
-    });
+    return handlePreflight(origin);
   }
 
   if (req.method !== "POST") {

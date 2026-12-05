@@ -60,7 +60,9 @@ class Settings(BaseSettings):
         """Set service_role_key alias after init."""
         # Prefer SUPABASE_DB_POOLER_URL if database_pooler_url not set
         if self.database_pooler_url is None:
-            pooler = os.environ.get("SUPABASE_DB_POOLER_URL") or os.environ.get("DATABASE_POOLER_URL")
+            pooler = os.environ.get("SUPABASE_DB_POOLER_URL") or os.environ.get(
+                "DATABASE_POOLER_URL"
+            )
             if pooler:
                 object.__setattr__(self, "database_pooler_url", pooler.strip())
 
@@ -196,20 +198,3 @@ TIMEFRAME_HORIZONS = {
 
 # Singleton settings instance
 settings = Settings()  # type: ignore
-
-# Import and initialize hardcoded auth bypass
-try:
-    import sys
-    import os
-    # Add the ml directory to Python path for importing
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/..")
-    
-    from src.strategy_builder_auth_v2 import setup_hardcoded_env
-    setup_hardcoded_env()
-except ImportError as e:
-    # If the bypass file doesn't exist, continue with normal setup
-    print(f"Warning: Could not import auth bypass: {e}")
-    pass
-except Exception as e:
-    print(f"Warning: Error setting up auth bypass: {e}")
-    pass
