@@ -53,7 +53,10 @@
         "symbol": { "type": "string", "description": "OCC option symbol" },
         "underlying": { "type": "string" },
         "strike": { "type": "number" },
-        "expiration": { "type": "number", "description": "Expiration as Unix timestamp (seconds)" },
+        "expiration": {
+          "type": "number",
+          "description": "Expiration as Unix timestamp (seconds)"
+        },
         "type": {
           "type": "string",
           "enum": ["call", "put"]
@@ -70,7 +73,10 @@
         "vega": { "type": "number" },
         "rho": { "type": "number" },
         "impliedVolatility": { "type": "number" },
-        "lastTradeTime": { "type": "number", "description": "Unix timestamp of the last trade" },
+        "lastTradeTime": {
+          "type": "number",
+          "description": "Unix timestamp of the last trade"
+        },
         "changePercent": { "type": "number" },
         "change": { "type": "number" }
       }

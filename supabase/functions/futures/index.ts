@@ -8,10 +8,7 @@
 //   - none of the above       -> 400 with usage hint
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
-import {
-  corsResponse,
-  handlePreflight,
-} from "../_shared/cors.ts";
+import { corsResponse, handlePreflight } from "../_shared/cors.ts";
 import { getSupabaseClient } from "../_shared/supabase-client.ts";
 
 // ─── Shared types ──────────────────────────────────────────────────────────
@@ -243,9 +240,9 @@ async function handleChain(
   const continuousAliases = (continuousData || []).map((c: any) => ({
     alias: c.continuous_alias,
     depth: c.depth,
-    contract_symbol: contractsData?.find((contract: any) =>
-      contract.id === c.contract_id
-    )?.symbol || "",
+    contract_symbol:
+      contractsData?.find((contract: any) => contract.id === c.contract_id)
+        ?.symbol || "",
   }));
 
   // Transform contracts
