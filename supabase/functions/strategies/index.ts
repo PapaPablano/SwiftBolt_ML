@@ -206,8 +206,7 @@ async function handleUpdate(
 
   const body = await req.json();
 
-  const hasLiveUpdates =
-    body.live_trading_enabled !== undefined ||
+  const hasLiveUpdates = body.live_trading_enabled !== undefined ||
     body.live_risk_pct !== undefined ||
     body.live_daily_loss_limit_pct !== undefined ||
     body.live_max_positions !== undefined ||

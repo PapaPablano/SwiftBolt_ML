@@ -113,7 +113,10 @@
               "hasCoverage": { "type": "boolean" },
               "fromTs": { "type": ["string", "null"], "format": "date-time" },
               "toTs": { "type": ["string", "null"], "format": "date-time" },
-              "lastSuccessAt": { "type": ["string", "null"], "format": "date-time" },
+              "lastSuccessAt": {
+                "type": ["string", "null"],
+                "format": "date-time"
+              },
               "lastRowsWritten": { "type": ["integer", "null"] },
               "lastProvider": { "type": ["string", "null"] }
             }
@@ -124,18 +127,32 @@
             "additionalProperties": true,
             "properties": {
               "isStale": { "type": "boolean" },
-              "ageHours": { "type": ["number", "null"], "description": "Hours since last bar, rounded to 1 decimal" },
-              "slaHours": { "type": "number", "description": "Freshness SLA threshold in hours for this timeframe" },
+              "ageHours": {
+                "type": ["number", "null"],
+                "description": "Hours since last bar, rounded to 1 decimal"
+              },
+              "slaHours": {
+                "type": "number",
+                "description": "Freshness SLA threshold in hours for this timeframe"
+              },
               "lastBarTs": { "type": ["string", "null"], "format": "date-time" }
             }
           },
           "jobs": {
             "type": "object",
-            "required": ["latestStatus", "latestRunAt", "pendingJobs", "failedJobsLast24h"],
+            "required": [
+              "latestStatus",
+              "latestRunAt",
+              "pendingJobs",
+              "failedJobsLast24h"
+            ],
             "additionalProperties": true,
             "properties": {
               "latestStatus": { "type": ["string", "null"] },
-              "latestRunAt": { "type": ["string", "null"], "format": "date-time" },
+              "latestRunAt": {
+                "type": ["string", "null"],
+                "format": "date-time"
+              },
               "pendingJobs": { "type": "integer", "minimum": 0 },
               "failedJobsLast24h": { "type": "integer", "minimum": 0 }
             }
@@ -145,7 +162,10 @@
             "required": ["latestRunAt", "isStale", "ageHours"],
             "additionalProperties": true,
             "properties": {
-              "latestRunAt": { "type": ["string", "null"], "format": "date-time" },
+              "latestRunAt": {
+                "type": ["string", "null"],
+                "format": "date-time"
+              },
               "isStale": { "type": "boolean" },
               "ageHours": { "type": ["number", "null"] }
             }
@@ -155,7 +175,10 @@
             "required": ["latestSnapshotAt", "isStale", "ageHours"],
             "additionalProperties": true,
             "properties": {
-              "latestSnapshotAt": { "type": ["string", "null"], "format": "date-time" },
+              "latestSnapshotAt": {
+                "type": ["string", "null"],
+                "format": "date-time"
+              },
               "isStale": { "type": "boolean" },
               "ageHours": { "type": ["number", "null"] }
             }

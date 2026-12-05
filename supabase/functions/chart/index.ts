@@ -43,7 +43,7 @@ const VALID_TIMEFRAMES = ["m15", "h1", "h4", "d1", "w1"] as const;
 type Timeframe = typeof VALID_TIMEFRAMES[number];
 
 const FRESHNESS_SLA_MINUTES: Record<string, number> = {
-  m15: 15,   // 3x the 5-minute GH Actions ingestion cron interval
+  m15: 15, // 3x the 5-minute GH Actions ingestion cron interval
   m30: 60,
   h1: 120,
   h4: 480,
@@ -1184,15 +1184,17 @@ serve(async (req: Request): Promise<Response> => {
                   ...(row["accuracy_pct"] != null
                     ? { accuracyPct: Number(row["accuracy_pct"]) }
                     : {}),
-                  ...(row["q10"] != null ? {
-                    quantiles: {
-                      q10: Number(row["q10"]),
-                      q25: Number(row["q25"]),
-                      q50: Number(row["q50"]),
-                      q75: Number(row["q75"]),
-                      q90: Number(row["q90"]),
-                    },
-                  } : {}),
+                  ...(row["q10"] != null
+                    ? {
+                      quantiles: {
+                        q10: Number(row["q10"]),
+                        q25: Number(row["q25"]),
+                        q50: Number(row["q50"]),
+                        q75: Number(row["q75"]),
+                        q90: Number(row["q90"]),
+                      },
+                    }
+                    : {}),
                   ...(row["q50"] != null && row["q25"] != null &&
                       row["q75"] != null
                     ? {
@@ -1273,15 +1275,17 @@ serve(async (req: Request): Promise<Response> => {
                 ...(row["accuracy_pct"] != null
                   ? { accuracyPct: Number(row["accuracy_pct"]) }
                   : {}),
-                ...(row["q10"] != null ? {
-                  quantiles: {
-                    q10: Number(row["q10"]),
-                    q25: Number(row["q25"]),
-                    q50: Number(row["q50"]),
-                    q75: Number(row["q75"]),
-                    q90: Number(row["q90"]),
-                  },
-                } : {}),
+                ...(row["q10"] != null
+                  ? {
+                    quantiles: {
+                      q10: Number(row["q10"]),
+                      q25: Number(row["q25"]),
+                      q50: Number(row["q50"]),
+                      q75: Number(row["q75"]),
+                      q90: Number(row["q90"]),
+                    },
+                  }
+                  : {}),
                 ...(row["q50"] != null && row["q25"] != null &&
                     row["q75"] != null
                   ? {

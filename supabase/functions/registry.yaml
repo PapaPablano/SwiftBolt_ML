@@ -15,7 +15,6 @@
 
 functions:
   # ── Core Chart & Market Data ──────────────────────────────────────────
-
   - name: chart
     method: GET
     auth: anon

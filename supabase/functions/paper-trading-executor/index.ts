@@ -1105,7 +1105,10 @@ Deno.serve(async (req) => {
           .order("ts", { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (latestBar && typeof latestBar.close === "number" && latestBar.close > 0) {
+        if (
+          latestBar && typeof latestBar.close === "number" &&
+          latestBar.close > 0
+        ) {
           resolvedExitPrice = latestBar.close;
         }
       }

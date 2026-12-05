@@ -109,7 +109,16 @@ class ArimaGarchForecaster:
         freq = series.index.freq or pd.infer_freq(series.index)
         series = series.copy()
         if freq is None:
-            series.index = pd.DatetimeIndex(series.index)
+            end_ts = (
+                series.index[-1]
+                if len(series) > 0 and pd.notna(series.index[-1])
+                else pd.Timestamp.now()
+            )
+            series.index = pd.date_range(
+                end=end_ts,
+                periods=len(series),
+                freq="B",
+            )
             return series
         series.index = pd.DatetimeIndex(series.index, freq=freq)
         return series
