@@ -168,7 +168,7 @@ class ArimaGarchForecaster:
                 if p == 0 and q == 0:
                     continue
                 try:
-                    model = ARIMA(returns, order=(p, d, q))
+                    model = ARIMA(returns.reset_index(drop=True), order=(p, d, q))
                     fitted = model.fit()
                     if fitted.aic < best_aic:
                         best_aic = fitted.aic
@@ -213,10 +213,10 @@ class ArimaGarchForecaster:
         if self.auto_select_order:
             self.arima_order = self._select_arima_order(returns)
 
-        # Fit ARIMA
+        # Fit ARIMA using a RangeIndex so statsmodels get_forecast() never fails on DatetimeIndex freq
         logger.info("Fitting ARIMA%s model...", self.arima_order)
         try:
-            arima_model = ARIMA(returns, order=self.arima_order)
+            arima_model = ARIMA(returns.reset_index(drop=True), order=self.arima_order)
             self.fitted_arima = arima_model.fit()
 
             arima_aic = self.fitted_arima.aic
@@ -235,7 +235,7 @@ class ArimaGarchForecaster:
         logger.info("Fitting GARCH(1,1) on residuals...")
         try:
             residuals = pd.Series(
-                self.fitted_arima.resid,
+                np.asarray(self.fitted_arima.resid),
                 index=returns.index[-len(self.fitted_arima.resid) :],
             )
             self.garch_model.fit(residuals)
@@ -299,8 +299,11 @@ class ArimaGarchForecaster:
         if self.fitted_arima is None:
             return
 
-        # Get in-sample predictions
-        fitted_values = self.fitted_arima.fittedvalues
+        # Get in-sample predictions aligned to returns index
+        fitted_values = pd.Series(
+            np.asarray(self.fitted_arima.fittedvalues),
+            index=returns.index[-len(self.fitted_arima.fittedvalues) :],
+        )
 
         # Classify predictions and actuals
         pred_labels = self._classify_returns(fitted_values)
@@ -356,7 +359,7 @@ class ArimaGarchForecaster:
         if df is not None and "close" in df.columns:
             returns = self._build_returns_series(df)
             try:
-                arima_model = ARIMA(returns, order=self.arima_order)
+                arima_model = ARIMA(returns.reset_index(drop=True), order=self.arima_order)
                 self.fitted_arima = arima_model.fit()
             except Exception as e:
                 logger.warning("Refit failed: %s. Using original model.", e)
