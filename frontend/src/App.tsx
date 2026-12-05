@@ -16,6 +16,11 @@ import { PaperTradingDashboard } from './components/PaperTradingDashboard';
 import { LiveTradingDashboard } from './components/LiveTradingDashboard';
 import type { Condition } from './components/StrategyConditionBuilder';
 import { StrategyPlatform, isPlatformTab } from './components/StrategyPlatform';
+import { WatchlistSidebar } from './components/WatchlistSidebar';
+import { MultiHorizonForecastsPanel } from './components/MultiHorizonForecastsPanel';
+import { OptionsChainPanel } from './components/OptionsChainPanel';
+import { SurfacesPanel } from './components/SurfacesPanel';
+import { DataHealthPanel } from './components/DataHealthPanel';
 import { useEmbeddedSymbol } from './hooks/useEmbeddedSymbol';
 
 // ---------------------------------------------------------------------------
@@ -82,7 +87,16 @@ function EmbeddedBacktesting() {
 // Main App
 // ---------------------------------------------------------------------------
 
-type AppTab = 'charts' | 'strategy-platform' | 'recommendations' | 'paper-trading' | 'live-trading';
+type AppTab =
+  | 'charts'
+  | 'forecasts'
+  | 'options'
+  | 'surfaces'
+  | 'strategy-platform'
+  | 'recommendations'
+  | 'paper-trading'
+  | 'live-trading'
+  | 'data-health';
 
 function App() {
   // Pathname-based routing for macOS WKWebView embedded views
@@ -98,6 +112,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('charts');
   const [selectedSymbol, setSelectedSymbol] = useState('AAPL');
   const [customTicker, setCustomTicker] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedHorizon, setSelectedHorizon] = useState('1D');
   const [startDate, setStartDate] = useState<Date>(() => {
     const d = new Date();
@@ -114,20 +129,36 @@ function App() {
   const daysFromRange = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
 
   const tabNav = (
-    <div className="flex flex-wrap gap-2 mt-1">
-      {(['charts', 'strategy-platform', 'recommendations', 'paper-trading', 'live-trading'] as AppTab[]).map((tab) => {
+    <div className="flex flex-wrap gap-1.5">
+      {(
+        [
+          'charts',
+          'forecasts',
+          'options',
+          'surfaces',
+          'strategy-platform',
+          'recommendations',
+          'paper-trading',
+          'live-trading',
+          'data-health',
+        ] as AppTab[]
+      ).map((tab) => {
         const labels: Record<AppTab, string> = {
           charts: 'Charts',
+          forecasts: 'ML Forecasts',
+          options: 'Options',
+          surfaces: 'Surfaces',
           'strategy-platform': 'Strategy Builder',
           recommendations: 'Recommendations',
           'paper-trading': 'Paper Trading',
           'live-trading': 'Live Trading',
+          'data-health': 'Data Health',
         };
         return (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`px-3 py-1.5 text-xs font-medium rounded border transition-colors ${
+            className={`px-2.5 py-1.5 text-xs font-medium rounded border transition-colors ${
               activeTab === tab
                 ? tab === 'paper-trading'
                   ? 'bg-purple-600 border-purple-500 text-white'
@@ -144,123 +175,86 @@ function App() {
     </div>
   );
 
-  if (activeTab === 'strategy-platform') {
-    return (
-      <div className="min-h-screen bg-gray-950 flex flex-col">
-        <div className="px-4 py-2 border-b border-gray-800 flex items-center justify-between bg-gray-900/60">
-          <span className="text-sm font-semibold text-white">
-            SwiftBolt <span className="text-blue-400">Strategy Platform</span>
-          </span>
-          <button
-            onClick={() => setActiveTab('charts')}
-            className="px-3 py-1 text-xs font-medium rounded border bg-gray-800 border-gray-700 text-gray-300 hover:text-white"
-          >
-            ← Charts
-          </button>
-        </div>
-        <div className="flex-1">
-          <StrategyPlatform />
-        </div>
-      </div>
-    );
-  }
+  const renderNonChartTab = () => {
+    if (activeTab === 'forecasts') {
+      return <MultiHorizonForecastsPanel symbol={selectedSymbol} />;
+    }
+    if (activeTab === 'options') {
+      return <OptionsChainPanel symbol={selectedSymbol} />;
+    }
+    if (activeTab === 'surfaces') {
+      return <SurfacesPanel symbol={selectedSymbol} />;
+    }
+    if (activeTab === 'data-health') {
+      return <DataHealthPanel symbol={selectedSymbol} />;
+    }
+    if (activeTab === 'strategy-platform') {
+      return <StrategyPlatform />;
+    }
+    if (activeTab === 'recommendations') {
+      return <RecommendationsPanel />;
+    }
+    if (activeTab === 'paper-trading') {
+      return <PaperTradingDashboard />;
+    }
+    if (activeTab === 'live-trading') {
+      return <LiveTradingDashboard onBack={() => setActiveTab('charts')} />;
+    }
+    return null;
+  };
 
-  if (activeTab === 'recommendations') {
+  if (activeTab !== 'charts') {
     return (
-      <div>
-        {/* Back to charts overlay button */}
-        <div style={{ position: 'fixed', top: 0, right: 0, zIndex: 100, padding: '8px 16px' }}>
-          <button
-            onClick={() => setActiveTab('charts')}
-            style={{
-              background: 'rgba(8,9,26,0.9)',
-              border: '1px solid rgba(110,110,230,0.15)',
-              color: '#EEEEFF',
-              fontFamily: "'IBM Plex Mono', monospace",
-              fontSize: '9px',
-              letterSpacing: '.2em',
-              padding: '5px 12px',
-              borderRadius: '2px',
-              cursor: 'pointer',
-              backdropFilter: 'blur(8px)',
-            }}
-          >
-            ← CHARTS
-          </button>
-        </div>
-        <RecommendationsPanel />
-      </div>
-    );
-  }
-
-  if (activeTab === 'paper-trading') {
-    return (
-      <div className="min-h-screen bg-gray-950 p-4 md:p-8 flex flex-col">
-        <div className="mx-auto max-w-7xl flex-grow w-full">
-          <div className="mb-6 flex items-start justify-between">
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold text-white">
-                SwiftBolt <span className="text-purple-400">Paper Trading</span>
-              </h1>
-              <p className="text-sm text-gray-400 mt-1">
-                Live strategy monitoring and performance tracking
-              </p>
+      <div className="min-h-screen bg-gray-950 flex">
+        <WatchlistSidebar
+          selectedSymbol={selectedSymbol}
+          onSelectSymbol={setSelectedSymbol}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        />
+        <div className="flex-1 min-w-0 flex flex-col">
+          <header className="px-4 md:px-6 py-3 border-b border-gray-800 bg-gray-900/60 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20 backdrop-blur">
+            <div className="flex items-center gap-3">
+              <span className="text-base font-bold text-white">
+                SwiftBolt <span className="text-blue-500">ML</span>
+              </span>
+              <span className="px-2 py-0.5 rounded bg-gray-800 border border-gray-700 text-xs font-mono text-blue-300">
+                {selectedSymbol}
+              </span>
             </div>
-            <button
-              onClick={() => setActiveTab('charts')}
-              className="px-3 py-1.5 text-xs font-medium rounded border bg-gray-800 border-gray-700 text-gray-400 hover:text-white"
-            >
-              ← Charts
-            </button>
-          </div>
-          <PaperTradingDashboard />
-        </div>
-      </div>
-    );
-  }
-
-  if (activeTab === 'live-trading') {
-    return (
-      <div className="min-h-screen bg-gray-950 p-4 md:p-8 flex flex-col">
-        <div className="mx-auto max-w-7xl flex-grow w-full">
-          <div className="mb-6 flex items-start justify-between">
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold text-white">
-                SwiftBolt <span className="text-green-400">Live Trading</span>
-              </h1>
-              <p className="text-sm text-gray-400 mt-1">
-                Real-money positions and execution via TradeStation
-              </p>
-            </div>
-            <button
-              onClick={() => setActiveTab('charts')}
-              className="px-3 py-1.5 text-xs font-medium rounded border bg-gray-800 border-gray-700 text-gray-400 hover:text-white"
-            >
-              ← Charts
-            </button>
-          </div>
-          <LiveTradingDashboard onBack={() => setActiveTab('charts')} />
+            {tabNav}
+          </header>
+          <main className="flex-1 p-4 md:p-6 overflow-x-hidden">
+            <div className="mx-auto max-w-7xl">{renderNonChartTab()}</div>
+          </main>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 p-4 md:p-8 flex flex-col">
-      <div className="mx-auto max-w-7xl flex-grow">
-        {/* Header */}
-        <div className="mb-6 flex items-start justify-between">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white">
-              SwiftBolt <span className="text-blue-500">Forecast Charts</span>
-            </h1>
-            <p className="text-sm text-gray-400 mt-1">
-              Multi-timeframe analysis with strategy backtesting
-            </p>
+    <div className="min-h-screen bg-gray-950 flex">
+      <WatchlistSidebar
+        selectedSymbol={selectedSymbol}
+        onSelectSymbol={setSelectedSymbol}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+      />
+      <div className="flex-1 min-w-0 p-4 md:p-6 flex flex-col">
+        <div className="mx-auto max-w-7xl flex-grow w-full">
+          {/* Header */}
+          <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 className="text-2xl md:text-3xl font-bold text-white">
+                SwiftBolt <span className="text-blue-500">ML</span>
+              </h1>
+              <p className="text-sm text-gray-400 mt-1">
+                Multi-timeframe charts, ML forecasts, options & strategy workstation
+              </p>
+            </div>
+            {/* Tab nav */}
+            {tabNav}
           </div>
-          {/* Tab nav */}
-          {tabNav}
-        </div>
 
         {/* Controls */}
         <div className="mb-6 flex flex-wrap gap-4 items-end">
@@ -501,9 +495,10 @@ function App() {
 
         {/* Footer */}
         <div className="mt-6 text-center text-xs text-gray-600">
-          SwiftBolt ML | TradingView Lightweight Charts
+          SwiftBolt ML | Windows Desktop Workstation
         </div>
       </div>
+    </div>
     </div>
   );
 }
