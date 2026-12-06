@@ -143,8 +143,9 @@ class BrokerInterface(ABC):
         stop_loss: Optional[float] = None,
         take_profit: Optional[float] = None,
         order_type: str = "market",
+        client_order_id: Optional[str] = None,
     ) -> OrderResult:
-        """Submit an order with optional stop-loss and take-profit legs."""
+        """Submit an order with optional stop-loss, take-profit, and idempotency key."""
         order_id = self.submit_order(symbol=symbol, quantity=quantity, order_type=order_type)
         return OrderResult(
             order_id=order_id,
@@ -275,6 +276,7 @@ class AlpacaBroker(BrokerInterface):
         stop_loss: Optional[float] = None,
         take_profit: Optional[float] = None,
         order_type: str = "market",
+        client_order_id: Optional[str] = None,
     ) -> OrderResult:
         """Submit a market or bracket order via Alpaca /v2/orders."""
         sym = symbol.upper()
@@ -290,6 +292,8 @@ class AlpacaBroker(BrokerInterface):
             "type": order_type,
             "time_in_force": "day",
         }
+        if client_order_id:
+            payload["client_order_id"] = client_order_id[:48]
         if stop_loss is not None and take_profit is not None:
             payload["order_class"] = "bracket"
             payload["take_profit"] = {"limit_price": str(round(take_profit, 2))}
@@ -512,6 +516,7 @@ class TradeStationBroker(BrokerInterface):
         stop_loss: Optional[float] = None,
         take_profit: Optional[float] = None,
         order_type: str = "market",
+        client_order_id: Optional[str] = None,
     ) -> OrderResult:
         """Submit a TradeStation market order with optional OSO bracket orders."""
         sym = symbol.upper()

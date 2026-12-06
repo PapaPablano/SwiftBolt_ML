@@ -57,6 +57,7 @@ class FakeBroker(BrokerInterface):
         stop_loss: Optional[float] = None,
         take_profit: Optional[float] = None,
         order_type: str = "market",
+        client_order_id: Optional[str] = None,
     ) -> OrderResult:
         self._maybe_fail("submit_bracket_order")
         sym = symbol.upper()

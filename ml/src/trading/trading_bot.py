@@ -35,6 +35,7 @@ from src.trading.broker_interface import (
     _default_http_request,
 )
 from src.trading.fallback_broker import FallbackBroker
+from src.trading.state_store import BotStateStore, make_client_order_id
 
 logger = logging.getLogger(__name__)
 
@@ -175,17 +176,23 @@ class TradingBot:
         config: Optional[BotConfig] = None,
         signal_provider: Optional[SignalProvider] = None,
         now_fn: Optional[Callable[[], datetime]] = None,
+        state_store: Optional[BotStateStore] = None,
     ):
         self.broker = broker
         self.config = config or BotConfig()
         self.signal_provider = signal_provider or fetch_edge_forecast
         self._now = now_fn or (lambda: datetime.now(timezone.utc))
+        self.state_store = state_store
         self.start_of_day_equity: Optional[float] = None
         self._sod_date: Optional[str] = None
 
     def is_kill_switch_active(self) -> bool:
-        """Check global emergency kill switch via environment variable."""
-        return os.getenv("BOT_KILL_SWITCH", "").lower() in ("1", "true", "yes")
+        """Check global emergency kill switch via env var or persistent state store."""
+        if os.getenv("BOT_KILL_SWITCH", "").lower() in ("1", "true", "yes"):
+            return True
+        if self.state_store is not None and self.state_store.is_kill_switch_active():
+            return True
+        return False
 
     def _check_daily_drawdown(self, current_equity: float) -> bool:
         """Return True if daily drawdown circuit breaker has tripped."""
@@ -433,11 +440,19 @@ class TradingBot:
                 continue
 
             try:
+                bucket = self._now().strftime("%Y-%m-%d-%H")
+                client_order_id = make_client_order_id(
+                    symbol=symbol,
+                    side="buy" if signed_qty > 0 else "sell",
+                    horizon=self.config.horizon,
+                    bucket=bucket,
+                )
                 order = self.broker.submit_bracket_order(
                     symbol=symbol,
                     quantity=signed_qty,
                     stop_loss=stop_loss,
                     take_profit=take_profit,
+                    client_order_id=client_order_id,
                 )
                 open_count += 1
                 positions[symbol] = signed_qty
