@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { createChart, IChartApi } from 'lightweight-charts';
+import { createChart, IChartApi, LineSeries } from 'lightweight-charts';
 import { dedupeEquityCurve } from '../lib/backtestConstants';
 
 interface EquityCurveChartProps {
@@ -26,7 +26,7 @@ const EquityCurveChart: React.FC<EquityCurveChartProps> = ({ equityCurve, height
     });
     chartInstanceRef.current = chart;
 
-    const lineSeries = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 });
+    const lineSeries = chart.addSeries(LineSeries, { color: '#3b82f6', lineWidth: 2 });
     const deduped = dedupeEquityCurve(equityCurve);
     lineSeries.setData(
       deduped.map((p) => ({

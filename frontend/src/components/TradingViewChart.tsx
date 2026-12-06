@@ -20,7 +20,18 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { createChart, IChartApi, ISeriesApi, ColorType } from 'lightweight-charts';
+import {
+  AreaSeries,
+  CandlestickSeries,
+  ColorType,
+  createChart,
+  createSeriesMarkers,
+  IChartApi,
+  ISeriesApi,
+  ISeriesMarkersPluginApi,
+  LineSeries,
+  Time,
+} from 'lightweight-charts';
 import { TradeRegionManager } from './TradeRegions';
 import { createClient } from '@supabase/supabase-js';
 import { ForecastOverlay } from '../types/chart';
@@ -98,6 +109,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const candleMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const forecastSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const confidenceBandRef = useRef<ISeriesApi<'Area'> | null>(null);
   const indicatorSeriesRefs = useRef<Map<string, ISeriesApi<any>>>(new Map());
@@ -200,7 +212,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     tradeRegionsRef.current = new TradeRegionManager(chart);
 
     // Add candlestick series
-    const candleSeries = chart.addCandlestickSeries({
+    const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#00c853',
       downColor: '#ff5252',
       borderUpColor: '#00c853',
@@ -209,9 +221,10 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
       wickDownColor: '#ff5252',
     });
     candleSeriesRef.current = candleSeries;
+    candleMarkersRef.current = createSeriesMarkers(candleSeries, []);
 
     // Add forecast target line
-    const forecastSeries = chart.addLineSeries({
+    const forecastSeries = chart.addSeries(LineSeries, {
       color: '#0088cc',
       lineWidth: 3,
       title: 'Target Price',
@@ -223,7 +236,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     forecastSeriesRef.current = forecastSeries;
 
     // Add confidence band (area series)
-    const confidenceBand = chart.addAreaSeries({
+    const confidenceBand = chart.addSeries(AreaSeries, {
       topColor: 'rgba(0, 136, 204, 0.3)',
       bottomColor: 'rgba(0, 136, 204, 0.05)',
       lineColor: 'rgba(0, 136, 204, 0.5)',
@@ -235,7 +248,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     confidenceBandRef.current = confidenceBand;
 
     // Add strategy signal line series placeholder
-    const signalSeries = chart.addLineSeries({
+    const signalSeries = chart.addSeries(LineSeries, {
       color: 'transparent',
       lineWidth: 1,
       priceLineVisible: false,
@@ -371,7 +384,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
           // LIVE marker above partial (in-progress) candle
           const partialBar = bars?.find((b: any) => b.is_partial);
           if (partialBar) {
-            candleSeriesRef.current.setMarkers([{
+            candleMarkersRef.current?.setMarkers([{
               time: Math.floor(new Date(partialBar.ts).getTime() / 1000) as any,
               position: 'aboveBar',
               color: '#FFA500',
@@ -380,7 +393,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
               size: 0.8,
             }]);
           } else {
-            candleSeriesRef.current.setMarkers([]);
+            candleMarkersRef.current?.setMarkers([]);
           }
         } else {
           console.log('[Chart] No bars returned from Supabase, using mock data');
@@ -466,7 +479,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   useEffect(() => {
     if (!chartRef.current || strategySignals.length === 0) return;
 
-    const series = chartRef.current.addLineSeries({
+    const series = chartRef.current.addSeries(LineSeries, {
       color: 'transparent',
       lineWidth: 1,
       priceLineVisible: false,
@@ -474,29 +487,32 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
       crosshairMarkerVisible: true,
       crosshairMarkerRadius: 8,
     });
-    
-    series.setMarkers(strategySignals.map(sig => ({
-      time: sig.time as any,
-      position: sig.type === 'buy' ? 'belowBar' : 'aboveBar',
-      color: sig.type === 'buy' ? '#22c55e' : '#ef4444',
-      shape: sig.type === 'buy' ? 'arrowUp' : 'arrowDown',
-      text: sig.label || sig.type.toUpperCase(),
-    })));
+
+    createSeriesMarkers(
+      series,
+      strategySignals.map((sig) => ({
+        time: sig.time as any,
+        position: sig.type === 'buy' ? 'belowBar' : 'aboveBar',
+        color: sig.type === 'buy' ? '#22c55e' : '#ef4444',
+        shape: sig.type === 'buy' ? 'arrowUp' : 'arrowDown',
+        text: sig.label || sig.type.toUpperCase(),
+      })),
+    );
 
     signalSeriesRef.current = series;
   }, [strategySignals]);
 
-  // Handle indicator overlays
+  // Handle indicator overlays (SMA/EMA/BB on Pane 0; RSI/MACD on native LWC v5 Pane 1)
   useEffect(() => {
     if (!chartRef.current || indicators.length === 0) return;
 
-    indicators.forEach(ind => {
+    indicators.forEach((ind) => {
       if (ind.type === 'sma' || ind.type === 'ema') {
         const existingSeries = indicatorSeriesRefs.current.get(ind.type);
         if (existingSeries) {
           existingSeries.setData(ind.data as any);
         } else {
-          const series = chartRef.current!.addLineSeries({
+          const series = chartRef.current!.addSeries(LineSeries, {
             color: ind.type === 'sma' ? '#f59e0b' : '#8b5cf6',
             lineWidth: 2,
             title: ind.type.toUpperCase(),
@@ -506,30 +522,50 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
           series.setData(ind.data as any);
           indicatorSeriesRefs.current.set(ind.type, series);
         }
+      } else if (ind.type === 'rsi' || ind.type === 'macd') {
+        const existingSeries = indicatorSeriesRefs.current.get(ind.type);
+        if (existingSeries) {
+          existingSeries.setData(ind.data as any);
+        } else {
+          // LWC v5 native multi-pane: render oscillators in stacked Pane 1
+          const series = chartRef.current!.addSeries(
+            LineSeries,
+            {
+              color: ind.type === 'rsi' ? '#38bdf8' : '#f472b6',
+              lineWidth: 2,
+              title: ind.type.toUpperCase(),
+              priceLineVisible: false,
+              lastValueVisible: true,
+            },
+            1,
+          );
+          series.setData(ind.data as any);
+          indicatorSeriesRefs.current.set(ind.type, series);
+        }
       } else if (ind.type === 'bb') {
         const upperSeries = indicatorSeriesRefs.current.get('bb_upper');
         const lowerSeries = indicatorSeriesRefs.current.get('bb_lower');
-        
+
         if (upperSeries && lowerSeries) {
-          upperSeries.setData(ind.data.map(d => ({ time: d.time, value: d.upper || 0 })) as any);
-          lowerSeries.setData(ind.data.map(d => ({ time: d.time, value: d.lower || 0 })) as any);
+          upperSeries.setData(ind.data.map((d) => ({ time: d.time, value: d.upper || 0 })) as any);
+          lowerSeries.setData(ind.data.map((d) => ({ time: d.time, value: d.lower || 0 })) as any);
         } else {
-          const upper = chartRef.current!.addLineSeries({
+          const upper = chartRef.current!.addSeries(LineSeries, {
             color: '#a855f7',
             lineWidth: 1,
             lineStyle: 2,
             title: 'BB Upper',
             priceLineVisible: false,
           });
-          const lower = chartRef.current!.addLineSeries({
+          const lower = chartRef.current!.addSeries(LineSeries, {
             color: '#a855f7',
             lineWidth: 1,
             lineStyle: 2,
             title: 'BB Lower',
             priceLineVisible: false,
           });
-          upper.setData(ind.data.map(d => ({ time: d.time, value: d.upper || 0 })) as any);
-          lower.setData(ind.data.map(d => ({ time: d.time, value: d.lower || 0 })) as any);
+          upper.setData(ind.data.map((d) => ({ time: d.time, value: d.upper || 0 })) as any);
+          lower.setData(ind.data.map((d) => ({ time: d.time, value: d.lower || 0 })) as any);
           indicatorSeriesRefs.current.set('bb_upper', upper);
           indicatorSeriesRefs.current.set('bb_lower', lower);
         }
@@ -542,7 +578,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     if (!chartRef.current || trades.length === 0) return;
     if (backtestTrades && backtestTrades.length > 0) return; // use candle-series markers instead
 
-    const series = chartRef.current.addLineSeries({
+    const series = chartRef.current.addSeries(LineSeries, {
       color: 'transparent',
       lineWidth: 1,
       priceLineVisible: false,
@@ -552,7 +588,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     });
 
     const markers: any[] = [];
-    trades.forEach(trade => {
+    trades.forEach((trade) => {
       markers.push({
         time: trade.entryTime as any,
         position: 'belowBar',
@@ -569,35 +605,52 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
       });
     });
 
-    series.setMarkers(markers);
+    createSeriesMarkers(series, markers);
   }, [trades, backtestTrades]);
 
-  // Backtest trade markers on the price (candle) chart — setMarkers on candle series
-  // Defer one frame so markers apply after the render cycle that paints candle data (avoids race with loading → setData).
+  // Backtest trade markers on the price (candle) chart — via LWC v5 createSeriesMarkers plugin
+  // Defer one frame so markers apply after the render cycle that paints candle data.
   useEffect(() => {
-    if (!candleSeriesRef.current || !backtestTrades?.length) {
-      if (candleSeriesRef.current) candleSeriesRef.current.setMarkers([]);
+    if (!candleMarkersRef.current || !backtestTrades?.length) {
+      candleMarkersRef.current?.setMarkers([]);
       return;
     }
-    // Handles ISO (2024-01-15T…), space-separated (2024-01-15 10:30:00), plain date, or empty/null.
     const toBusinessDay = (raw: string | number | null | undefined): string | null => {
       if (raw == null) return null;
       const m = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
       return m ? m[1] : null;
     };
-    const rawMarkers = backtestTrades.flatMap(trade => [
-      { time: toBusinessDay(trade.entryTime), position: 'belowBar' as const, color: '#22c55e', shape: 'arrowUp' as const, text: `BUY $${trade.entryPrice.toFixed(2)}` },
-      { time: toBusinessDay(trade.exitTime), position: 'aboveBar' as const, color: '#ef4444', shape: 'arrowDown' as const, text: `SELL $${trade.exitPrice.toFixed(2)} (${trade.pnlPercent >= 0 ? '+' : ''}${trade.pnlPercent.toFixed(1)}%)` },
+    const rawMarkers = backtestTrades.flatMap((trade) => [
+      {
+        time: toBusinessDay(trade.entryTime),
+        position: 'belowBar' as const,
+        color: '#22c55e',
+        shape: 'arrowUp' as const,
+        text: `BUY $${trade.entryPrice.toFixed(2)}`,
+      },
+      {
+        time: toBusinessDay(trade.exitTime),
+        position: 'aboveBar' as const,
+        color: '#ef4444',
+        shape: 'arrowDown' as const,
+        text: `SELL $${trade.exitPrice.toFixed(2)} (${trade.pnlPercent >= 0 ? '+' : ''}${trade.pnlPercent.toFixed(1)}%)`,
+      },
     ]);
-    const markers = rawMarkers.filter((m): m is typeof m & { time: string } => m.time != null && m.time !== '');
+    const markers = rawMarkers.filter(
+      (m): m is typeof m & { time: string } => m.time != null && m.time !== '',
+    );
     markers.sort((a, b) => (a.time > b.time ? 1 : a.time < b.time ? -1 : 0));
 
     const rafId = requestAnimationFrame(() => {
-      if (candleSeriesRef.current) candleSeriesRef.current.setMarkers(markers);
+      candleMarkersRef.current?.setMarkers(markers as any);
     });
     return () => {
       cancelAnimationFrame(rafId);
-      try { candleSeriesRef.current?.setMarkers([]); } catch { /* chart may already be disposed on unmount/HMR */ }
+      try {
+        candleMarkersRef.current?.setMarkers([]);
+      } catch {
+        /* chart may already be disposed on unmount/HMR */
+      }
     };
   }, [backtestTrades, symbol, loading]);
 
@@ -630,21 +683,23 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   useEffect(() => {
     if (!chartRef.current || thresholds.length === 0 || trades.length === 0) return;
 
-    const minTime = Math.min(...trades.map(t => Math.min(t.entryTime, t.exitTime)));
-    const maxTime = Math.max(...trades.map(t => Math.max(t.entryTime, t.exitTime)));
+    const minTime = Math.min(...trades.map((t) => Math.min(t.entryTime, t.exitTime)));
+    const maxTime = Math.max(...trades.map((t) => Math.max(t.entryTime, t.exitTime)));
 
-    thresholds.forEach(threshold => {
-      chartRef.current!.addLineSeries({
-        color: threshold.color,
-        lineWidth: 1,
-        lineStyle: 2,
-        priceLineVisible: true,
-        lastValueVisible: true,
-        title: threshold.label,
-      }).setData([
-        { time: minTime as any, value: threshold.price },
-        { time: maxTime as any, value: threshold.price }
-      ]);
+    thresholds.forEach((threshold) => {
+      chartRef.current!
+        .addSeries(LineSeries, {
+          color: threshold.color,
+          lineWidth: 1,
+          lineStyle: 2,
+          priceLineVisible: true,
+          lastValueVisible: true,
+          title: threshold.label,
+        })
+        .setData([
+          { time: minTime as any, value: threshold.price },
+          { time: maxTime as any, value: threshold.price },
+        ]);
     });
   }, [thresholds, trades]);
 

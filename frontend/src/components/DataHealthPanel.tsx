@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { fetchDataHealth, type DataHealthItem } from '../api/edgeApi';
 
 interface DataHealthPanelProps {
@@ -18,27 +19,19 @@ function statusPill(health: DataHealthItem['overallHealth']): string {
 
 export function DataHealthPanel({ symbol }: DataHealthPanelProps) {
   const [scopeAll, setScopeAll] = useState(false);
-  const [items, setItems] = useState<DataHealthItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchDataHealth(scopeAll ? undefined : symbol);
-      setItems(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data health');
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [symbol, scopeAll]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const {
+    data: items = [],
+    isFetching: loading,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: ['data-health', scopeAll ? 'ALL' : symbol],
+    queryFn: () => fetchDataHealth(scopeAll ? undefined : symbol),
+  });
+  const error = queryError instanceof Error ? queryError.message : null;
+  const load = () => {
+    void refetch();
+  };
 
   return (
     <div className="space-y-4">

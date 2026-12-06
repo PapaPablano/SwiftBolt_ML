@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { createChart, IChartApi } from 'lightweight-charts';
+import { AreaSeries, createChart, IChartApi } from 'lightweight-charts';
 import type { BacktestResult } from '../types/strategyBacktest';
 import { dedupeEquityCurve } from '../lib/backtestConstants';
 
@@ -41,7 +41,7 @@ const BacktestResultsPanel: React.FC<BacktestResultsPanelProps> = ({
 
     chartRef.current = chart;
 
-    const equitySeries = chart.addAreaSeries({
+    const equitySeries = chart.addSeries(AreaSeries, {
       topColor: 'rgba(34, 197, 94, 0.4)',
       bottomColor: 'rgba(34, 197, 94, 0.1)',
       lineColor: '#22c55e',
