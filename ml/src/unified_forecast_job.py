@@ -1242,8 +1242,12 @@ def main():
         except Exception:
             symbols_for_backfill = []
 
-    # Pre-run: sentiment backfill (7 days) for symbols to be processed
-    if not getattr(args, "skip_sentiment_backfill", False) and symbols_for_backfill:
+    # Pre-run: sentiment backfill (only when sentiment features are explicitly enabled)
+    if (
+        getattr(settings, "enable_sentiment_features", False)
+        and not getattr(args, "skip_sentiment_backfill", False)
+        and symbols_for_backfill
+    ):
         try:
             from backfill_sentiment import run_sentiment_backfill
 
