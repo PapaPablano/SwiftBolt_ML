@@ -1,14 +1,23 @@
-"""Trading infrastructure framework (paper trading & OMS)."""
+"""Trading engine, dual-broker adapters, and autonomous paper-trading bot."""
 
-from .broker_interface import BrokerInterface
-from .order_manager import Order, OrderManager, OrderStatus
-from .paper_trading import PaperAccount, PaperTradingEngine
+from src.trading.broker_interface import (
+    AlpacaBroker,
+    BrokerError,
+    BrokerInterface,
+    BrokerPosition,
+    OrderResult,
+    Quote,
+    TradeStationBroker,
+)
+from src.trading.fallback_broker import FallbackBroker
 
 __all__ = [
-    "PaperTradingEngine",
-    "PaperAccount",
-    "OrderManager",
-    "Order",
-    "OrderStatus",
+    "AlpacaBroker",
+    "BrokerError",
     "BrokerInterface",
+    "BrokerPosition",
+    "FallbackBroker",
+    "OrderResult",
+    "Quote",
+    "TradeStationBroker",
 ]
