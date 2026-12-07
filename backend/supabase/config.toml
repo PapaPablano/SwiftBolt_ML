@@ -1,7 +1,7 @@
 # SwiftBolt ML - Supabase Configuration
 # Docs: https://supabase.com/docs/guides/cli/config
 
-project_id = "cygflaemtmwiwaviclks"
+project_id = "teszsnoothxfmqraicaj"
 
 [api]
 enabled = true

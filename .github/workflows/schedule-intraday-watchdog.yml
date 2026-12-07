@@ -23,9 +23,9 @@ name: Intraday Data Watchdog
 
 on:
   schedule:
-    # Every 30 minutes during extended market hours (9:00 AM - 5:00 PM ET)
+    # Hourly during market hours (throttled from */30 for Supabase Free tier)
     # Cron is in UTC: ET is UTC-5 (winter) or UTC-4 (DST)
-    - cron: '*/30 14-22 * * 1-5'
+    - cron: '15 14-21 * * 1-5'
   workflow_dispatch:
     inputs:
       symbols:

@@ -1,7 +1,7 @@
 # Project root Supabase config (used when deploying from repo root).
 # Docs: https://supabase.com/docs/guides/cli/config
 
-project_id = "cygflaemtmwiwaviclks"
+project_id = "teszsnoothxfmqraicaj"
 
 [functions]
 # Worker called by cron/trigger-backfill with API key; JWT verification disabled.

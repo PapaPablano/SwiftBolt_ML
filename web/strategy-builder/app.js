@@ -1,6 +1,6 @@
 // Strategy Builder Web App
 
-const API_BASE = 'https://cygflaemtmwiwaviclks.supabase.co/functions/v1';
+const API_BASE = 'https://teszsnoothxfmqraicaj.supabase.co/functions/v1';
 
 // Indicator metadata with defaults and labels
 const INDICATOR_DEFAULTS = {
