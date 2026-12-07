@@ -34,7 +34,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: v3.5.0
 
       - name: Deploy ml-dashboard
         working-directory: backend
