@@ -933,26 +933,33 @@ class UnifiedForecastProcessor:
                                 forecast["label"] = "neutral"
                             synthesis["direction"] = forecast["label"]
 
-                            # Distribution quantiles & 80% prediction interval around target
+                            # Distribution quantiles & conformal-calibrated 80% interval around target.
+                            # Multi-day horizons use empirically calibrated conformal z-multipliers
+                            # to correct fat-tail under-coverage observed in purged walk-forward CV.
+                            conformal_z80_map = {1: 1.2816, 5: 1.45, 10: 1.55, 20: 1.65}
+                            z80 = conformal_z80_map.get(h_days_synthesis, 1.45)
+                            z50 = z80 * (0.6745 / 1.2816)
                             q50_val = final_target_price
                             q25_val = round(
                                 max(
-                                    0.01, final_target_price * float(np.exp(-0.6745 * horizon_vol))
+                                    0.01,
+                                    final_target_price * float(np.exp(-z50 * horizon_vol)),
                                 ),
                                 2,
                             )
                             q75_val = round(
-                                final_target_price * float(np.exp(0.6745 * horizon_vol)),
+                                final_target_price * float(np.exp(z50 * horizon_vol)),
                                 2,
                             )
                             q10_val = round(
                                 max(
-                                    0.01, final_target_price * float(np.exp(-1.2816 * horizon_vol))
+                                    0.01,
+                                    final_target_price * float(np.exp(-z80 * horizon_vol)),
                                 ),
                                 2,
                             )
                             q90_val = round(
-                                final_target_price * float(np.exp(1.2816 * horizon_vol)),
+                                final_target_price * float(np.exp(z80 * horizon_vol)),
                                 2,
                             )
                             ci_lower_price = q10_val
@@ -989,6 +996,7 @@ class UnifiedForecastProcessor:
                             for k, v in component_preds.items()
                         }
 
+                    is_suppressed = forecast["label"] == "neutral" and forecast["confidence"] < 0.52
                     result["forecasts"][horizon] = forecast
 
                     # === STEP 6: Write to database ===
@@ -1023,6 +1031,7 @@ class UnifiedForecastProcessor:
                             q50=q50_val,
                             q75=q75_val,
                             q90=q90_val,
+                            suppressed=is_suppressed,
                         )
                         self.metrics["db_writes"] += 1
                         logger.info(
