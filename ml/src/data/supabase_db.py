@@ -851,6 +851,16 @@ class SupabaseDatabase:
         confidence_source: str | None = None,
         timeframe: str | None = None,
         model_type: str | None = None,
+        target_price: float | None = None,
+        ci_lower: float | None = None,
+        ci_upper: float | None = None,
+        ensemble_type: str | None = None,
+        n_models: int | None = None,
+        q10: float | None = None,
+        q25: float | None = None,
+        q50: float | None = None,
+        q75: float | None = None,
+        q90: float | None = None,
     ) -> None:
         """
         Insert or update a forecast in the ml_forecasts table.
@@ -946,6 +956,25 @@ class SupabaseDatabase:
                 forecast_data["ensemble_weights"] = ensemble_weights
             if confidence_source is not None:
                 forecast_data["confidence_source"] = confidence_source
+            if target_price is not None:
+                forecast_data["target_price"] = float(target_price)
+            if ci_lower is not None:
+                forecast_data["ci_lower"] = float(ci_lower)
+            if ci_upper is not None:
+                forecast_data["ci_upper"] = float(ci_upper)
+            if ensemble_type is not None:
+                forecast_data["ensemble_type"] = ensemble_type
+            if n_models is not None:
+                forecast_data["n_models"] = int(n_models)
+            for q_key, q_val in (
+                ("q10", q10),
+                ("q25", q25),
+                ("q50", q50),
+                ("q75", q75),
+                ("q90", q90),
+            ):
+                if q_val is not None:
+                    forecast_data[q_key] = float(q_val)
 
             # Upsert (insert or update on conflict) - no delete
             # Conflict key includes model_type so xgboost and tabpfn can coexist
