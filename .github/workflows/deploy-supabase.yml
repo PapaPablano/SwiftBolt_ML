@@ -105,6 +105,10 @@ jobs:
         supabase secrets set --yes \
           ALPACA_API_KEY=${{ secrets.ALPACA_API_KEY }} \
           ALPACA_API_SECRET=${{ secrets.ALPACA_API_SECRET }} \
+          FINNHUB_API_KEY=${{ secrets.FINNHUB_API_KEY }} \
+          MASSIVE_API_KEY=${{ secrets.MASSIVE_API_KEY }} \
+          TRADIER_API_KEY=${{ secrets.TRADIER_API_KEY }} \
+          POLYGON_API_KEY=${{ secrets.POLYGON_API_KEY }} \
           SB_GATEWAY_KEY=${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       env:
         SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
