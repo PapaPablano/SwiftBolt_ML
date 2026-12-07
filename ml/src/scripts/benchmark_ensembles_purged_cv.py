@@ -1,15 +1,9 @@
-"""Phase 2: Purged Walk-Forward Empirical Ensemble Benchmark.
+"""Phase 2 & 3: Purged Walk-Forward Empirical Ensemble Benchmark.
 
-Evaluates candidate forecasting models on live watchlist OHLCV data from Supabase
-using strict expanding-window Purged Walk-Forward CV with embargo (zero overlapping
-target leakage across train/validation boundaries).
-
-Metrics reported per (model, horizon):
-  - Directional Accuracy + Binomial p-value vs 50%
-  - Spearman Information Coefficient (IC)
-  - Out-of-sample Return RMSE + Diebold-Mariano p-value vs naive momentum
-  - Brier Score (raw vs Platt-calibrated probabilities)
-  - Empirical 80% Prediction Interval Coverage (target = 80%)
+Evaluates Phase 2 (single-stock technicals) vs Phase 3 (causal SPY/QQQ
+cross-sectional & market-regime features + shrinkage + split-conformal 80%
+intervals + Platt conviction gating) on live watchlist OHLCV data using strict
+expanding-window Purged Walk-Forward CV with embargo.
 """
 
 from __future__ import annotations
@@ -25,13 +19,18 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy import stats
-from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
 # Ensure ml/ is on sys.path when invoked directly
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.data.supabase_db import db  # noqa: E402
+from src.evaluation.conformal_calibrator import (  # noqa: E402
+    PlattConvictionGate,
+    SplitConformalCalibrator,
+)
+from src.features.cross_sectional_features import add_cross_sectional_features  # noqa: E402
 from src.features.temporal_indicators import compute_simplified_features  # noqa: E402
 
 logging.basicConfig(
@@ -39,13 +38,6 @@ logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
-
-try:
-    from xgboost import XGBRegressor
-
-    HAS_XGB = True
-except ImportError:
-    HAS_XGB = False
 
 try:
     from lightgbm import LGBMRegressor
@@ -90,7 +82,6 @@ def diebold_mariano_pvalue(
     if n < 20:
         return 0.0, 1.0
     mean_d = float(np.mean(d))
-    # Newey-West HAC variance with lag h-1
     gamma0 = float(np.var(d, ddof=1))
     var_d = gamma0
     for lag in range(1, max(1, h)):
@@ -106,10 +97,16 @@ def diebold_mariano_pvalue(
 
 
 def build_dataset(
-    df: pd.DataFrame, horizon_days: int
+    df: pd.DataFrame,
+    horizon_days: int,
+    spy_df: pd.DataFrame | None = None,
+    qqq_df: pd.DataFrame | None = None,
+    include_xsec: bool = False,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """Build causal feature matrix, raw log-return targets, and realized vol scale."""
     feat_df = compute_simplified_features(df.copy())
+    if include_xsec:
+        feat_df = add_cross_sectional_features(feat_df, spy_df=spy_df, qqq_df=qqq_df)
     close = pd.to_numeric(feat_df["close"], errors="coerce")
     log_ret_1d = np.log(close / close.shift(1))
     daily_vol = log_ret_1d.rolling(20, min_periods=10).std().clip(0.005, 0.10)
@@ -142,17 +139,29 @@ def evaluate_models_for_symbol(
     df: pd.DataFrame,
     horizon_key: str,
     n_splits: int = 5,
+    spy_df: pd.DataFrame | None = None,
+    qqq_df: pd.DataFrame | None = None,
 ) -> dict[str, dict[str, list[float]]]:
-    """Run purged walk-forward CV for all candidate models on one symbol/horizon."""
+    """Run purged walk-forward CV for Phase 2 and Phase 3 candidate models."""
     h = HORIZON_MAP[horizon_key]
-    X, y_raw, h_vol = build_dataset(df, h)
+    X_base, y_raw, h_vol = build_dataset(df, h, include_xsec=False)
+    X_xsec, _, _ = build_dataset(df, h, spy_df=spy_df, qqq_df=qqq_df, include_xsec=True)
+
+    min_len = min(len(X_base), len(X_xsec))
+    X_base = X_base.iloc[-min_len:].reset_index(drop=True)
+    X_xsec = X_xsec.iloc[-min_len:].reset_index(drop=True)
+    y_raw = y_raw[-min_len:]
+    h_vol = h_vol[-min_len:]
     y_norm = y_raw / h_vol
-    splits = purged_walk_forward_splits(len(X), n_splits=n_splits, purge_gap=h, embargo=5)
+
+    splits = purged_walk_forward_splits(min_len, n_splits=n_splits, purge_gap=h, embargo=5)
     if not splits:
-        logger.warning("Skipping %s %s: insufficient bars (%d)", symbol, horizon_key, len(X))
+        logger.warning("Skipping %s %s: insufficient bars (%d)", symbol, horizon_key, min_len)
         return {}
 
-    close_ret_20 = X["returns_20d"].to_numpy() if "returns_20d" in X.columns else np.zeros(len(X))
+    close_ret_20 = (
+        X_base["returns_20d"].to_numpy() if "returns_20d" in X_base.columns else np.zeros(min_len)
+    )
 
     store: dict[str, dict[str, list[float]]] = {}
 
@@ -163,46 +172,22 @@ def evaluate_models_for_symbol(
         store[name]["actual"].extend(actuals.tolist())
         store[name]["vol"].extend(vols.tolist())
 
-    X_np = X.to_numpy(dtype=np.float64)
+    X_base_np = X_base.to_numpy(dtype=np.float64)
+    X_xsec_np = X_xsec.to_numpy(dtype=np.float64)
+
     for tr_idx, va_idx in splits:
-        X_tr, X_va = X_np[tr_idx], X_np[va_idx]
         y_tr_norm = y_norm[tr_idx]
         y_va_raw = y_raw[va_idx]
         vol_va = h_vol[va_idx]
+        drift_tr = float(np.mean(y_tr_norm))
 
         # 1. Naive momentum baseline
         naive_pred = np.clip(close_ret_20[va_idx] * (h / 20.0), -0.15, 0.15)
         _rec("naive_momentum", naive_pred, y_va_raw, vol_va)
 
-        # 2. Regularized Ridge on vol-normalized targets
-        scaler = StandardScaler()
-        X_tr_s = scaler.fit_transform(X_tr)
-        X_va_s = scaler.transform(X_va)
-        ridge = Ridge(alpha=50.0)
-        ridge.fit(X_tr_s, y_tr_norm)
-        ridge_pred = ridge.predict(X_va_s) * vol_va
-        _rec("ridge_volnorm", ridge_pred, y_va_raw, vol_va)
-
-        xgb_pred = None
-        if HAS_XGB:
-            xgb = XGBRegressor(
-                n_estimators=120,
-                max_depth=3,
-                learning_rate=0.04,
-                subsample=0.8,
-                colsample_bytree=0.7,
-                reg_alpha=1.0,
-                reg_lambda=5.0,
-                random_state=42,
-                n_jobs=2,
-            )
-            xgb.fit(X_tr, y_tr_norm)
-            xgb_pred = xgb.predict(X_va) * vol_va
-            _rec("xgb_volnorm", xgb_pred, y_va_raw, vol_va)
-
-        lgbm_pred = None
+        # 2. Phase 2 baseline: unshrunk LGBM on base technicals
         if HAS_LGBM:
-            lgbm = LGBMRegressor(
+            lgbm_p2 = LGBMRegressor(
                 n_estimators=120,
                 max_depth=3,
                 num_leaves=7,
@@ -215,17 +200,44 @@ def evaluate_models_for_symbol(
                 verbose=-1,
                 n_jobs=2,
             )
-            lgbm.fit(X_tr, y_tr_norm)
-            lgbm_pred = lgbm.predict(X_va) * vol_va
-            _rec("lgbm_volnorm", lgbm_pred, y_va_raw, vol_va)
+            lgbm_p2.fit(X_base_np[tr_idx], y_tr_norm)
+            _rec("p2_lgbm_raw", lgbm_p2.predict(X_base_np[va_idx]) * vol_va, y_va_raw, vol_va)
 
-        # Hybrid ensembles
-        if xgb_pred is not None:
-            _rec("hybrid_xgb_ridge", 0.5 * xgb_pred + 0.5 * ridge_pred, y_va_raw, vol_va)
-        if xgb_pred is not None and lgbm_pred is not None:
+        # 3. Phase 3: Strongly regularized Ridge + cross-sectional features + shrinkage
+        scaler = StandardScaler()
+        X_tr_xs = scaler.fit_transform(X_xsec_np[tr_idx])
+        X_va_xs = scaler.transform(X_xsec_np[va_idx])
+        ridge_p3 = Ridge(alpha=300.0)
+        ridge_p3.fit(X_tr_xs, y_tr_norm)
+        ridge_p3_pred = (0.25 * ridge_p3.predict(X_va_xs) + 0.75 * drift_tr) * vol_va
+        _rec("p3_ridge_xsec_shrunk", ridge_p3_pred, y_va_raw, vol_va)
+
+        # 4. Phase 3: Strongly regularized LGBM + cross-sectional features + shrinkage
+        lgbm_p3_pred = None
+        if HAS_LGBM:
+            lgbm_p3 = LGBMRegressor(
+                n_estimators=80,
+                max_depth=2,
+                num_leaves=4,
+                min_child_samples=40,
+                learning_rate=0.03,
+                subsample=0.75,
+                colsample_bytree=0.6,
+                reg_alpha=2.0,
+                reg_lambda=10.0,
+                random_state=42,
+                verbose=-1,
+                n_jobs=2,
+            )
+            lgbm_p3.fit(X_xsec_np[tr_idx], y_tr_norm)
+            lgbm_p3_pred = (0.25 * lgbm_p3.predict(X_xsec_np[va_idx]) + 0.75 * drift_tr) * vol_va
+            _rec("p3_lgbm_xsec_shrunk", lgbm_p3_pred, y_va_raw, vol_va)
+
+        # 5. Phase 3: Hybrid (LGBM + Ridge on cross-sectional features, shrunk)
+        if lgbm_p3_pred is not None:
             _rec(
-                "hybrid_xgb_lgbm_ridge",
-                (xgb_pred + lgbm_pred + ridge_pred) / 3.0,
+                "p3_hybrid_xsec_shrunk",
+                0.5 * lgbm_p3_pred + 0.5 * ridge_p3_pred,
                 y_va_raw,
                 vol_va,
             )
@@ -236,7 +248,7 @@ def evaluate_models_for_symbol(
 def summarize_results(
     aggregated: dict[tuple[str, str], dict[str, list[float]]],
 ) -> pd.DataFrame:
-    """Compute statistical accuracy, calibration, DM significance, and coverage."""
+    """Compute directional accuracy, IC, RMSE, DM test, Platt Brier, conformal 80% coverage, and high-conviction acc."""
     rows: list[dict[str, Any]] = []
     for (horizon, model), vals in sorted(aggregated.items()):
         pred = np.asarray(vals["pred"], dtype=np.float64)
@@ -246,47 +258,46 @@ def summarize_results(
         if n == 0:
             continue
 
-        # Directional accuracy + binomial p-value vs 50%
         hits = int(np.sum((pred > 0) == (actual > 0)))
         dir_acc = hits / n
         binom_p = float(stats.binomtest(hits, n, 0.5, alternative="two-sided").pvalue)
 
-        # Spearman IC
-        ic, ic_p = stats.spearmanr(pred, actual)
+        ic, _ = stats.spearmanr(pred, actual)
         ic = float(ic) if np.isfinite(ic) else 0.0
 
-        # RMSE & Diebold-Mariano vs naive_momentum
         rmse = float(np.sqrt(np.mean((pred - actual) ** 2)))
         base = aggregated.get((horizon, "naive_momentum"))
         if base and model != "naive_momentum" and len(base["pred"]) == n:
-            dm_z, dm_p = diebold_mariano_pvalue(
+            dm_z, _ = diebold_mariano_pvalue(
                 pred - actual,
                 np.asarray(base["pred"]) - actual,
                 HORIZON_MAP[horizon],
             )
         else:
-            dm_z, dm_p = 0.0, 1.0
+            dm_z = 0.0
 
-        # Raw & Platt-calibrated Brier score
         y_bin = (actual > 0).astype(int)
         z_score = np.clip(pred / np.maximum(vol, 1e-6), -4.0, 4.0)
-        p_raw = stats.norm.cdf(z_score)
-        brier_raw = float(np.mean((p_raw - y_bin) ** 2))
-
-        # Expanding split-half Platt calibration (strictly causal)
         mid = n // 2
-        if mid >= 30 and len(np.unique(y_bin[:mid])) == 2:
-            lr = LogisticRegression(C=1.0)
-            lr.fit(z_score[:mid].reshape(-1, 1), y_bin[:mid])
-            p_cal = lr.predict_proba(z_score[mid:].reshape(-1, 1))[:, 1]
-            brier_cal = float(np.mean((p_cal - y_bin[mid:]) ** 2))
-        else:
-            brier_cal = brier_raw
 
-        # Empirical 80% interval coverage (pred +/- 1.2816 * vol)
-        lo = pred - 1.2816 * vol
-        hi = pred + 1.2816 * vol
-        cov80 = float(np.mean((actual >= lo) & (actual <= hi)))
+        gate = PlattConvictionGate(min_edge=0.04).fit(z_score[:mid], y_bin[:mid])
+        p_cal = gate.predict_proba_up(z_score[mid:])
+        brier_cal = float(np.mean((p_cal - y_bin[mid:]) ** 2))
+
+        hc_mask = gate.high_conviction_mask(p_cal)
+        hc_rate = float(np.mean(hc_mask))
+        if int(np.sum(hc_mask)) >= 20:
+            hc_acc = float(np.mean((p_cal[hc_mask] > 0.5) == (y_bin[mid:][hc_mask] == 1)))
+        else:
+            hc_acc = float("nan")
+
+        lo_raw = pred[mid:] - 1.2816 * vol[mid:]
+        hi_raw = pred[mid:] + 1.2816 * vol[mid:]
+        cov80_raw = float(np.mean((actual[mid:] >= lo_raw) & (actual[mid:] <= hi_raw)))
+
+        conf = SplitConformalCalibrator().fit(actual[:mid], pred[:mid], vol[:mid])
+        lo_conf, hi_conf = conf.predict_interval(pred[mid:], vol[mid:], alpha=0.20)
+        cov80_conf = float(np.mean((actual[mid:] >= lo_conf) & (actual[mid:] <= hi_conf)))
 
         rows.append(
             {
@@ -298,10 +309,11 @@ def summarize_results(
                 "spearman_ic": round(ic, 4),
                 "rmse_pct": round(rmse * 100.0, 3),
                 "dm_z_vs_naive": round(dm_z, 2),
-                "dm_p": round(dm_p, 4),
-                "brier_raw": round(brier_raw, 4),
                 "brier_cal": round(brier_cal, 4),
-                "cov80_pct": round(cov80 * 100.0, 1),
+                "cov80_raw": round(cov80_raw * 100.0, 1),
+                "cov80_conf": round(cov80_conf * 100.0, 1),
+                "hc_acc_pct": round(hc_acc * 100.0, 2) if np.isfinite(hc_acc) else None,
+                "hc_rate_pct": round(hc_rate * 100.0, 1),
             }
         )
 
@@ -326,6 +338,14 @@ def main() -> int:
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     horizons = [h.strip().upper() for h in args.horizons.split(",") if h.strip() in HORIZON_MAP]
 
+    spy_df = db.fetch_ohlc_bars("SPY", timeframe="d1", limit=1600)
+    qqq_df = db.fetch_ohlc_bars("QQQ", timeframe="d1", limit=1600)
+    logger.info(
+        "Loaded benchmarks: SPY=%d bars, QQQ=%d bars",
+        len(spy_df) if spy_df is not None else 0,
+        len(qqq_df) if qqq_df is not None else 0,
+    )
+
     aggregated: dict[tuple[str, str], dict[str, list[float]]] = {}
     for sym in symbols:
         df = db.fetch_ohlc_bars(sym, timeframe="d1", limit=1600)
@@ -334,7 +354,14 @@ def main() -> int:
             continue
         logger.info("Benchmarking %s (%d d1 bars)...", sym, len(df))
         for h_key in horizons:
-            res = evaluate_models_for_symbol(sym, df, h_key, n_splits=args.splits)
+            res = evaluate_models_for_symbol(
+                sym,
+                df,
+                h_key,
+                n_splits=args.splits,
+                spy_df=spy_df,
+                qqq_df=qqq_df,
+            )
             for model_name, vals in res.items():
                 key = (h_key, model_name)
                 if key not in aggregated:
@@ -348,13 +375,13 @@ def main() -> int:
         return 1
 
     md_table = summary.to_markdown(index=False)
-    print("\n## Purged Walk-Forward Ensemble Benchmark Results\n")
+    print("\n## Purged Walk-Forward Ensemble Benchmark Results (Phase 2 vs Phase 3)\n")
     print(md_table)
 
     summary_path = os.getenv("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as fh:
-            fh.write("## Purged Walk-Forward Ensemble Benchmark\n\n")
+            fh.write("## Purged Walk-Forward Ensemble Benchmark (Phase 2 vs Phase 3)\n\n")
             fh.write(f"- **Symbols:** `{', '.join(symbols)}`\n")
             fh.write(
                 f"- **Horizons:** `{', '.join(horizons)}` | **Splits:** `{args.splits}` (purged + 5d embargo)\n\n"

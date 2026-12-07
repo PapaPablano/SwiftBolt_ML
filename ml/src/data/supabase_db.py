@@ -861,6 +861,7 @@ class SupabaseDatabase:
         q50: float | None = None,
         q75: float | None = None,
         q90: float | None = None,
+        suppressed: bool | None = None,
     ) -> None:
         """
         Insert or update a forecast in the ml_forecasts table.
@@ -975,6 +976,8 @@ class SupabaseDatabase:
             ):
                 if q_val is not None:
                     forecast_data[q_key] = float(q_val)
+            if suppressed is not None:
+                forecast_data["suppressed"] = bool(suppressed)
 
             # Upsert (insert or update on conflict) - no delete
             # Conflict key includes model_type so xgboost and tabpfn can coexist
