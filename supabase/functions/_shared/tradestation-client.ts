@@ -10,7 +10,7 @@
  * concurrent refresh race conditions.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   FUTURES_MULTIPLIERS,
   type FuturesMultiplier,

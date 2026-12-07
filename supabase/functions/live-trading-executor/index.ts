@@ -9,7 +9,10 @@
 // here to limit blast radius of brokerage write access.
 // ============================================================================
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  type SupabaseClient,
+} from "https://esm.sh/@supabase/supabase-js@2";
 import { getSupabaseClientWithAuth } from "../_shared/supabase-client.ts";
 import {
   corsResponse,
