@@ -45,9 +45,17 @@ def _bool_env(name: str, default: bool = False) -> bool:
 class DailyForecastEvaluator:
     """Evaluates daily forecasts (1D, 5D, 10D, 20D) against actual market data."""
 
-    # Thresholds for direction classification
+    # Default thresholds for direction classification (fallback when horizon omitted)
     BULLISH_THRESHOLD = 0.02  # +2%
     BEARISH_THRESHOLD = -0.02  # -2%
+    HORIZON_THRESHOLDS: dict[str, float] = {
+        "1D": 0.005,  # ±0.5%
+        "5D": 0.012,  # ±1.2%
+        "1W": 0.012,
+        "10D": 0.018,  # ±1.8%
+        "20D": 0.025,  # ±2.5%
+        "1M": 0.025,
+    }
 
     def __init__(self) -> None:
         """Initialize evaluator."""
@@ -59,7 +67,7 @@ class DailyForecastEvaluator:
         Get daily forecasts pending evaluation.
 
         Args:
-            horizon: Forecast horizon (1D, 1W, 1M)
+            horizon: Forecast horizon (1D, 5D, 10D, 20D)
 
         Returns:
             List of forecast dicts pending evaluation
@@ -96,11 +104,19 @@ class DailyForecastEvaluator:
         )
         return deduped_list
 
-    def classify_return(self, return_pct: float) -> str:
-        """Classify return into direction label."""
-        if return_pct > self.BULLISH_THRESHOLD:
+    def classify_return(self, return_pct: float, horizon: str | None = None) -> str:
+        """Classify return into direction label using horizon-scaled deadzone."""
+        if horizon is not None:
+            thresh = self.HORIZON_THRESHOLDS.get(str(horizon).upper(), self.BULLISH_THRESHOLD)
+            bull_thresh = thresh
+            bear_thresh = -thresh
+        else:
+            bull_thresh = self.BULLISH_THRESHOLD
+            bear_thresh = self.BEARISH_THRESHOLD
+
+        if return_pct > bull_thresh:
             return "bullish"
-        elif return_pct < self.BEARISH_THRESHOLD:
+        elif return_pct < bear_thresh:
             return "bearish"
         else:
             return "neutral"
@@ -122,21 +138,27 @@ class DailyForecastEvaluator:
             predicted_label = (forecast["overall_label"] or "unknown").lower()
             confidence = float(forecast["confidence"] or 0.5)
 
-            # Get predicted target price from points
-            points = forecast.get("points") or []
-            if points:
-                predicted_value = float(points[-1].get("value", 0))
+            # Prefer explicit target_price column; fall back to last forecast point
+            target_price = forecast.get("target_price")
+            if target_price is not None:
+                predicted_value = float(target_price)
             else:
-                logger.warning(f"No points in forecast for {symbol}")
-                return None
+                points = forecast.get("points") or []
+                if points:
+                    predicted_value = float(points[-1].get("value", 0))
+                else:
+                    logger.warning(f"No target_price or points in forecast for {symbol}")
+                    return None
 
             # Resolve evaluation to next trading-day close
             trading_steps = {
                 "1D": 1,
                 "5D": 5,
+                "1W": 5,
                 "10D": 10,
                 "20D": 20,
-            }.get(horizon, 1)
+                "1M": 20,
+            }.get(str(horizon).upper(), 1)
 
             realized = db.get_nth_future_close_after(
                 symbol,
@@ -156,13 +178,16 @@ class DailyForecastEvaluator:
                 timeframe="d1",
             )
             if start is None:
-                start_price = predicted_value / 1.02  # Rough estimate
-            else:
-                _, start_price = start
+                logger.warning(f"No starting price for {symbol} at {forecast_date}; skipping")
+                return None
+            _, start_price = start
+            if not start_price or start_price <= 0:
+                logger.warning(f"Invalid starting price ({start_price}) for {symbol}; skipping")
+                return None
 
             # Calculate metrics
             realized_return = (realized_price - start_price) / start_price
-            realized_label = self.classify_return(realized_return)
+            realized_label = self.classify_return(realized_return, horizon=horizon)
             direction_correct = predicted_label == realized_label
 
             price_error = abs(predicted_value - realized_price)
