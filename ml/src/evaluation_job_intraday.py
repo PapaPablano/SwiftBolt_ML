@@ -22,7 +22,11 @@ from config.settings import settings  # noqa: E402
 from src.data.supabase_db import db  # noqa: E402
 
 logging.basicConfig(
-    level=getattr(logging, settings.log_level),
+    level=getattr(
+        logging,
+        settings.log_level if isinstance(settings.log_level, str) else "INFO",
+        logging.INFO,
+    ),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
@@ -109,10 +113,10 @@ class IntradayForecastEvaluator:
                 logger.warning(f"No target price in forecast for symbol_id={symbol_id}")
                 return None
 
-            # Get timeframe for intraday data
+            # Get timeframe and bar count matching HORIZON_CONFIG in intraday_forecast_job.py
             if horizon == "15m":
                 timeframe = "m15"
-                bars_ahead = 1  # 1 bar = 15 minutes
+                bars_ahead = 4  # 4 x 15m bars = 1 hour ahead (matches HORIZON_CONFIG["15m"])
             elif horizon == "1h":
                 timeframe = "h1"
                 bars_ahead = 1  # 1 bar = 1 hour
@@ -129,7 +133,7 @@ class IntradayForecastEvaluator:
                 return None
             symbol = symbol_result.data["ticker"]
 
-            # Get realized price (next bar close)
+            # Get realized price (target bar close)
             realized = db.get_nth_future_close_after(
                 symbol,
                 forecast_date,
@@ -155,6 +159,9 @@ class IntradayForecastEvaluator:
                 return None
 
             _, start_price = start
+            if not start_price or start_price <= 0:
+                logger.warning(f"Invalid starting price ({start_price}) for {symbol}")
+                return None
 
             # Calculate metrics
             realized_return = (realized_price - start_price) / start_price
@@ -164,12 +171,19 @@ class IntradayForecastEvaluator:
             price_error = abs(target_price - realized_price)
             price_error_pct = price_error / start_price
 
-            # Extract synthesis data for weight calibration
+            # Extract layer components (top-level columns on ml_forecasts_intraday, with synthesis_data fallback)
             synthesis_data = forecast.get("synthesis_data") or {}
-            supertrend_component = synthesis_data.get("supertrend_component")
-            sr_component = synthesis_data.get("sr_component")
-            ensemble_component = synthesis_data.get("ensemble_component")
+            supertrend_component = forecast.get("supertrend_component")
+            if supertrend_component is None:
+                supertrend_component = synthesis_data.get("supertrend_component")
+            sr_component = forecast.get("sr_component")
+            if sr_component is None:
+                sr_component = synthesis_data.get("sr_component")
+            ensemble_component = forecast.get("ensemble_component")
+            if ensemble_component is None:
+                ensemble_component = synthesis_data.get("ensemble_component")
 
+            # Use exact forecast_evaluations schema column names
             evaluation = {
                 "forecast_id": forecast["id"],
                 "symbol_id": symbol_id,
@@ -187,8 +201,8 @@ class IntradayForecastEvaluator:
                 "price_error": price_error,
                 "price_error_pct": price_error_pct,
                 "synth_supertrend_component": supertrend_component,
-                "synth_sr_component": sr_component,
-                "synth_ensemble_component": ensemble_component,
+                "synth_polynomial_component": sr_component,
+                "synth_ml_component": ensemble_component,
             }
 
             logger.info(

@@ -55,7 +55,11 @@ from src.strategies.adaptive_supertrend_adapter import (  # noqa: E402
 from src.strategies.supertrend_ai import SuperTrendAI
 
 logging.basicConfig(
-    level=getattr(logging, settings.log_level),
+    level=getattr(
+        logging,
+        settings.log_level if isinstance(settings.log_level, str) else "INFO",
+        logging.INFO,
+    ),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
@@ -92,6 +96,9 @@ class UnifiedForecastProcessor:
         self.calibrator = ConfidenceCalibrator()
         self._load_calibrator()
 
+        # Lazy-loaded benchmark OHLCV cache for Phase 3 cross-sectional features
+        self._benchmark_bars_cache: tuple[pd.DataFrame | None, pd.DataFrame | None] | None = None
+
         # Validation metrics cached
         self.validation_metrics = self._load_validation_metrics()
         self.strict_guard_enabled = os.getenv("STRICT_LOOKAHEAD_CHECK", "0").strip().lower() in {
@@ -107,6 +114,35 @@ class UnifiedForecastProcessor:
             except LookaheadViolation as exc:
                 logger.error("Synthetic lookahead guard failed: %s", exc)
                 raise
+
+    def _get_benchmark_bars(self) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+        """Fetch SPY and QQQ daily OHLCV bars once per processor run for cross-sectional features."""
+        if self._benchmark_bars_cache is not None:
+            return self._benchmark_bars_cache
+
+        spy_df: pd.DataFrame | None = None
+        qqq_df: pd.DataFrame | None = None
+        try:
+            spy_raw = db.fetch_ohlc_bars("SPY", timeframe="d1", limit=400)
+            if spy_raw is not None and not spy_raw.empty:
+                spy_df = spy_raw
+        except Exception as exc:
+            logger.debug("Could not load SPY benchmark bars: %s", exc)
+
+        try:
+            qqq_raw = db.fetch_ohlc_bars("QQQ", timeframe="d1", limit=400)
+            if qqq_raw is not None and not qqq_raw.empty:
+                qqq_df = qqq_raw
+        except Exception as exc:
+            logger.debug("Could not load QQQ benchmark bars: %s", exc)
+
+        self._benchmark_bars_cache = (spy_df, qqq_df)
+        logger.info(
+            "Loaded Phase 3 benchmark bars: SPY=%d rows, QQQ=%d rows",
+            len(spy_df) if spy_df is not None else 0,
+            len(qqq_df) if qqq_df is not None else 0,
+        )
+        return self._benchmark_bars_cache
 
     def _load_calibrator(self):
         """Load confidence calibrator from DB."""
@@ -589,12 +625,15 @@ class UnifiedForecastProcessor:
                                     )
 
                                     # Prepare training data using BaselineForecaster's method
-                                    # Uses compute_simplified_features (28 base features + sentiment if enabled)
+                                    # Includes Phase 3 SPY/QQQ cross-sectional features when available
+                                    spy_df, qqq_df = self._get_benchmark_bars()
                                     baseline_prep = BaselineForecaster()
                                     X_train, y_train = baseline_prep.prepare_training_data(
                                         df,
                                         horizon_days=horizon_days,
                                         sentiment_series=sentiment_series,
+                                        spy_df=spy_df,
+                                        qqq_df=qqq_df,
                                     )
 
                                     if (
@@ -624,6 +663,8 @@ class UnifiedForecastProcessor:
                                         X_latest = baseline_prep.prepare_latest_features(
                                             df,
                                             sentiment_series=sentiment_series,
+                                            spy_df=spy_df,
+                                            qqq_df=qqq_df,
                                         ).reindex(columns=X_train.columns, fill_value=0.0)
 
                                         # Get prediction using today's latest bar and full OHLC history

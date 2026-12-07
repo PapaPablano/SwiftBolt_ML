@@ -413,6 +413,12 @@ class TemporalFeatureEngineer:
         # Use precomputed simplified features when present (no lookahead: row at idx only)
         if all(c in df.columns for c in SIMPLIFIED_FEATURES):
             features = {c: point[c] for c in SIMPLIFIED_FEATURES}
+            # Include Phase 3 cross-sectional/regime features when precomputed on df
+            from src.features.cross_sectional_features import CROSS_SECTIONAL_FEATURE_COLS
+
+            for col in CROSS_SECTIONAL_FEATURE_COLS:
+                if col in df.columns:
+                    features[col] = point[col]
             features["ts"] = ts_col
             return features
 

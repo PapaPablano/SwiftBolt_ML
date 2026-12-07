@@ -26,7 +26,7 @@ Usage:
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from config.settings import settings
@@ -35,6 +35,13 @@ from src.forecast_weights import ForecastWeights, get_default_weights
 from src.intraday_weight_calibrator import CalibrationResult, IntradayWeightCalibrator
 
 logger = logging.getLogger(__name__)
+
+
+def _to_utc(dt: datetime) -> datetime:
+    """Normalize naive or timezone-aware datetime to UTC."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 @dataclass
@@ -107,11 +114,11 @@ class IntradayDailyFeedback:
         calibration_info = self._get_calibration_info(symbol_id)
         last_calibration = calibration_info.get("updated_at")
 
-        # Calculate staleness
+        # Calculate staleness (UTC-safe)
         calibration_age_hours = None
         calibration_stale = True
         if last_calibration:
-            age = datetime.now() - last_calibration
+            age = datetime.now(timezone.utc) - _to_utc(last_calibration)
             calibration_age_hours = age.total_seconds() / 3600
             calibration_stale = calibration_age_hours > self.calibration_staleness_hours
 
@@ -260,16 +267,11 @@ class IntradayDailyFeedback:
         return weight_obj, source
 
     def _get_calibration_info(self, symbol_id: str) -> Dict[str, Any]:
-        """Get calibration metadata for a symbol."""
+        """Get calibration metadata for a symbol from symbol_model_weights."""
         try:
             result = (
-                db.client.table("symbol_weight_overrides")
-                .select(
-                    "updated_at",
-                    "calibration_source",
-                    "calibration_accuracy",
-                    "calibration_samples",
-                )
+                db.client.table("symbol_model_weights")
+                .select("last_updated,calibration_source,intraday_accuracy,intraday_sample_count")
                 .eq("symbol_id", symbol_id)
                 .eq("horizon", "1D")
                 .single()
@@ -277,10 +279,16 @@ class IntradayDailyFeedback:
             )
 
             if result.data:
-                data = result.data
-                updated_at = data.get("updated_at")
-                if updated_at:
-                    data["updated_at"] = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+                data = dict(result.data)
+                updated_raw = data.get("last_updated") or data.get("updated_at")
+                if updated_raw:
+                    data["updated_at"] = _to_utc(
+                        datetime.fromisoformat(str(updated_raw).replace("Z", "+00:00"))
+                    )
+                if "intraday_accuracy" in data and "calibration_accuracy" not in data:
+                    data["calibration_accuracy"] = data["intraday_accuracy"]
+                if "intraday_sample_count" in data and "calibration_samples" not in data:
+                    data["calibration_samples"] = data["intraday_sample_count"]
                 return data
             return {}
         except Exception as e:
@@ -315,7 +323,7 @@ class IntradayDailyFeedback:
                 db.client.table("ml_forecast_evaluations_intraday")
                 .select("id", count="exact")
                 .eq("symbol_id", symbol_id)
-                .gte("evaluated_at", since.isoformat())
+                .gte("evaluated_at", _to_utc(since).isoformat())
                 .execute()
             )
             return result.count or 0
@@ -338,12 +346,14 @@ class IntradayDailyFeedback:
             )
 
             if calibrated and all(v is not None for v in calibrated.values()):
-                # Check freshness
+                # Check freshness (UTC-safe)
                 calibration_info = self._get_calibration_info(symbol_id)
                 updated_at = calibration_info.get("updated_at")
 
                 if updated_at:
-                    age_hours = (datetime.now() - updated_at).total_seconds() / 3600
+                    age_hours = (
+                        datetime.now(timezone.utc) - _to_utc(updated_at)
+                    ).total_seconds() / 3600
                     if age_hours <= self.calibration_staleness_hours:
                         return calibrated, "intraday_calibrated (fresh)"
                     else:

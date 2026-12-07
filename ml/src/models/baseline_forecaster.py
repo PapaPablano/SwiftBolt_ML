@@ -63,14 +63,21 @@ class BaselineForecaster:
         df: pd.DataFrame,
         horizon_days: int = 1,
         sentiment_series: pd.Series | None = None,
+        spy_df: pd.DataFrame | None = None,
+        qqq_df: pd.DataFrame | None = None,
     ) -> tuple[pd.DataFrame, pd.Series]:
         """
         Prepare training data with adaptive thresholds and temporal features.
         Uses simplified feature set (compute_simplified_features) and start_idx=50 (min lookback for lags).
         sentiment_series: optional daily sentiment (index=date) to merge; if None, sentiment_score=0.
+        spy_df/qqq_df: optional benchmark daily OHLCV frames for Phase 3 cross-sectional features.
         """
         df = df.copy()
         df = compute_simplified_features(df, sentiment_series=sentiment_series)
+        if spy_df is not None or qqq_df is not None:
+            from src.features.cross_sectional_features import add_cross_sectional_features
+
+            df = add_cross_sectional_features(df, spy_df=spy_df, qqq_df=qqq_df)
 
         bearish_thresh, bullish_thresh = AdaptiveThresholds.compute_thresholds_horizon(
             df, horizon_days=horizon_days
@@ -159,6 +166,8 @@ class BaselineForecaster:
         self,
         df: pd.DataFrame,
         sentiment_series: pd.Series | None = None,
+        spy_df: pd.DataFrame | None = None,
+        qqq_df: pd.DataFrame | None = None,
     ) -> pd.DataFrame:
         """Compute causal features for the most recent bar (strictly out-of-sample).
 
@@ -168,6 +177,10 @@ class BaselineForecaster:
         today's bar rather than an in-sample bar from ``horizon_days`` ago.
         """
         df_feat = compute_simplified_features(df.copy(), sentiment_series=sentiment_series)
+        if spy_df is not None or qqq_df is not None:
+            from src.features.cross_sectional_features import add_cross_sectional_features
+
+            df_feat = add_cross_sectional_features(df_feat, spy_df=spy_df, qqq_df=qqq_df)
         engineer = TemporalFeatureEngineer()
         latest_features = engineer.add_features_to_point(df_feat, len(df_feat) - 1)
         return pd.DataFrame([latest_features])

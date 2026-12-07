@@ -49,7 +49,11 @@ from src.strategies.adaptive_supertrend_adapter import (  # noqa: E402
 from src.strategies.supertrend_ai import SuperTrendAI  # noqa: E402
 
 logging.basicConfig(
-    level=getattr(logging, settings.log_level),
+    level=getattr(
+        logging,
+        settings.log_level if isinstance(settings.log_level, str) else "INFO",
+        logging.INFO,
+    ),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
@@ -701,32 +705,37 @@ def validate_ensemble_with_walk_forward(
                 divergence_threshold=0.20,
             )
 
-            # Prepare data for logging
-            symbol_id = f"symbol_{symbol.lower()}"  # Simple symbol_id generation
+            # Resolve real UUID for symbol_id (column is uuid in Postgres)
+            symbol_id = db.get_symbol_id(symbol)
+            if not symbol_id:
+                logger.warning(
+                    "Skipping ensemble_validation_metrics insert for %s %s: symbol_id not found",
+                    symbol,
+                    horizon,
+                )
+            else:
+                metric_record = {
+                    "symbol_id": symbol_id,
+                    "symbol": symbol,
+                    "horizon": horizon,
+                    "validation_date": datetime.now(timezone.utc).isoformat(),
+                    "window_id": getattr(result, "window_id", 0),
+                    "train_rmse": getattr(result, "train_rmse", None),
+                    "val_rmse": result.val_rmse,
+                    "test_rmse": result.test_rmse,
+                    "divergence": result.divergence,
+                    "divergence_threshold": 0.20,
+                    "is_overfitting": overfitting_detected,
+                    "model_count": 2,  # 2-model ensemble
+                    "models_used": ["LSTM", "ARIMA_GARCH"],
+                    "n_train_samples": int(getattr(result, "n_train_samples", len(df) * 0.6)),
+                    "n_val_samples": int(getattr(result, "n_val_samples", len(df) * 0.2)),
+                    "n_test_samples": int(getattr(result, "n_test_samples", len(df) * 0.2)),
+                    "data_span_days": int(getattr(result, "data_span_days", len(df) // 252)),
+                }
 
-            # Log to database using Supabase directly
-            metric_record = {
-                "symbol_id": symbol_id,
-                "symbol": symbol,
-                "horizon": horizon,
-                "validation_date": datetime.now(timezone.utc).isoformat(),
-                "window_id": getattr(result, "window_id", 0),
-                "train_rmse": getattr(result, "train_rmse", None),
-                "val_rmse": result.val_rmse,
-                "test_rmse": result.test_rmse,
-                "divergence": result.divergence,
-                "divergence_threshold": 0.20,
-                "is_overfitting": overfitting_detected,
-                "model_count": 2,  # 2-model ensemble
-                "models_used": ["LSTM", "ARIMA_GARCH"],
-                "n_train_samples": getattr(result, "n_train_samples", len(df) * 0.6),
-                "n_val_samples": getattr(result, "n_val_samples", len(df) * 0.2),
-                "n_test_samples": getattr(result, "n_test_samples", len(df) * 0.2),
-                "data_span_days": getattr(result, "data_span_days", len(df) // 252),
-            }
-
-            # Insert into ensemble_validation_metrics table
-            db.client.table("ensemble_validation_metrics").insert(metric_record).execute()
+                # Insert into ensemble_validation_metrics table
+                db.client.table("ensemble_validation_metrics").insert(metric_record).execute()
 
             logger.info(
                 "Logged metrics to ensemble_validation_metrics: "
@@ -878,6 +887,9 @@ def run_intraday_forecast_in_memory(
             unique_labels = y.unique() if hasattr(y, "unique") else np.unique(y)
             if len(unique_labels) > 1:
                 try:
+                    X_latest = baseline.prepare_latest_features(df).reindex(
+                        columns=X.columns, fill_value=0.0
+                    )
                     if use_advanced:
                         ensemble = get_production_ensemble(horizon=horizon, symbol_id=symbol_id)
                         min_offset = 50 if len(df) >= 100 else (26 if len(df) >= 60 else 14)
@@ -890,8 +902,8 @@ def run_intraday_forecast_in_memory(
                             ohlc_df=ohlc_train,
                         )
                         ensemble_pred = ensemble.predict(
-                            features_df=X.tail(1),
-                            ohlc_df=df.tail(1),
+                            features_df=X_latest,
+                            ohlc_df=df,
                         )
                     else:
                         forecaster = EnsembleForecaster(
@@ -901,7 +913,7 @@ def run_intraday_forecast_in_memory(
                             use_smote_for_gb=config.get("use_smote_for_gb", True),
                         )
                         forecaster.train(X, y)
-                        ensemble_pred = forecaster.predict(X.tail(1))
+                        ensemble_pred = forecaster.predict(X_latest)
 
                         xgb_weight = config.get("xgb_weight", 0.2)
                         min_xgb_per_class = config.get("min_xgb_samples_per_class", 5)
@@ -921,7 +933,7 @@ def run_intraday_forecast_in_memory(
                                 ):
                                     xgb_forecaster = XGBoostForecaster()
                                     xgb_forecaster.train(X, y_binary, min_samples=min_bars)
-                                    proba = xgb_forecaster.predict_proba(X.tail(1))
+                                    proba = xgb_forecaster.predict_proba(X_latest)
                                     if proba is not None and len(proba) > 0:
                                         _blend_xgb_into_ensemble_pred(
                                             ensemble_pred, float(proba[0]), xgb_weight
@@ -1316,10 +1328,15 @@ def process_symbol_intraday(symbol: str, horizon: str, *, generate_paths: bool) 
                             ohlc_df=ohlc_train,
                         )
 
-                        # Predict with OHLC data
+                        # Build causal features for the latest bar (df.iloc[-1]) strictly out-of-sample
+                        X_latest = baseline.prepare_latest_features(df).reindex(
+                            columns=X.columns, fill_value=0.0
+                        )
+
+                        # Predict with latest bar features and full OHLC history
                         ensemble_pred = ensemble.predict(
-                            features_df=X.tail(1),
-                            ohlc_df=df.tail(1),
+                            features_df=X_latest,
+                            ohlc_df=df,
                         )
 
                         logger.info(
@@ -1337,7 +1354,9 @@ def process_symbol_intraday(symbol: str, horizon: str, *, generate_paths: bool) 
                             use_smote_for_gb=config.get("use_smote_for_gb", True),
                         )
                         forecaster.train(X, y)
-                        last_features = X.tail(1)
+                        last_features = baseline.prepare_latest_features(df).reindex(
+                            columns=X.columns, fill_value=0.0
+                        )
                         ensemble_pred = forecaster.predict(last_features)
 
                         # XGBoost blend: extra direction model contributing P(bullish) into probabilities.
@@ -1619,6 +1638,19 @@ def process_symbol_intraday(symbol: str, horizon: str, *, generate_paths: bool) 
         else:
             synthesis_data = None
 
+        # Reconcile directional label with target_price return so label and target never contradict
+        if current_price and float(current_price) > 0:
+            intraday_return = (float(synth_result.target) - float(current_price)) / float(
+                current_price
+            )
+            deadzone = 0.002
+            if intraday_return > deadzone:
+                consensus_direction = "bullish"
+            elif intraday_return < -deadzone:
+                consensus_direction = "bearish"
+            else:
+                consensus_direction = "neutral"
+
         forecast_id = db.insert_intraday_forecast(
             symbol_id=symbol_id,
             symbol=symbol,
@@ -1780,11 +1812,13 @@ def main() -> None:
     logger.info("Horizon: %s", args.horizon)
     logger.info("=" * 60)
 
-    # Get symbols to process
+    # Get symbols to process (dynamic watchlist with settings fallback)
     if args.symbol:
         symbols = [args.symbol.upper()]
     else:
-        symbols = settings.intraday_symbols
+        from src.scripts.universe_utils import resolve_symbol_list
+
+        symbols = resolve_symbol_list(fallback=settings.intraday_symbols)
 
     success_count = 0
     fail_count = 0
