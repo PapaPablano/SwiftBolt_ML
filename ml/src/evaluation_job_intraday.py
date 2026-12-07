@@ -22,7 +22,11 @@ from config.settings import settings  # noqa: E402
 from src.data.supabase_db import db  # noqa: E402
 
 logging.basicConfig(
-    level=getattr(logging, settings.log_level),
+    level=getattr(
+        logging,
+        settings.log_level if isinstance(settings.log_level, str) else "INFO",
+        logging.INFO,
+    ),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
