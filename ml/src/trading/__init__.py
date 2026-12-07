@@ -10,9 +10,11 @@ from src.trading.broker_interface import (
     TradeStationBroker,
 )
 from src.trading.fallback_broker import FallbackBroker
+from src.trading.state_store import BotStateStore, make_client_order_id
 
 __all__ = [
     "AlpacaBroker",
+    "BotStateStore",
     "BrokerError",
     "BrokerInterface",
     "BrokerPosition",
@@ -20,4 +22,5 @@ __all__ = [
     "OrderResult",
     "Quote",
     "TradeStationBroker",
+    "make_client_order_id",
 ]
