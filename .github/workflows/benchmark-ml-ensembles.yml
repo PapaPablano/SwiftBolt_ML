@@ -1,0 +1,53 @@
+name: Benchmark ML Ensembles (Purged Walk-Forward CV)
+
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "Comma-separated symbols to benchmark"
+        required: false
+        type: string
+        default: "AAPL,NVDA,TSLA,MSFT,SPY,CRWD,AMD,GOOG"
+      horizons:
+        description: "Comma-separated horizons"
+        required: false
+        type: string
+        default: "1D,5D,10D,20D"
+      splits:
+        description: "Number of purged walk-forward splits"
+        required: false
+        type: string
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Purged Walk-Forward Ensemble Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup ML Environment
+        uses: ./.github/actions/setup-ml-env
+        with:
+          supabase-url: ${{ secrets.SUPABASE_URL }}
+          supabase-key: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          alpaca-api-key: ${{ secrets.ALPACA_API_KEY }}
+          alpaca-api-secret: ${{ secrets.ALPACA_API_SECRET }}
+
+      - name: Run Purged Walk-Forward Benchmark
+        working-directory: ml
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          pip install -q tabulate
+          python src/scripts/benchmark_ensembles_purged_cv.py \
+            --symbols "${{ inputs.symbols || 'AAPL,NVDA,TSLA,MSFT,SPY,CRWD,AMD,GOOG' }}" \
+            --horizons "${{ inputs.horizons || '1D,5D,10D,20D' }}" \
+            --splits "${{ inputs.splits || '5' }}"
