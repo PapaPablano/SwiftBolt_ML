@@ -40,3 +40,8 @@ verify_jwt = false
 # Auth enforced inside function via X-SB-Gateway-Key (SB_GATEWAY_KEY).
 [functions.intraday-live-refresh]
 verify_jwt = false
+
+# watchlist-sync: Syncs desktop/web watchlist to watchlists + watchlist_items
+# so scheduled ML and data pipelines dynamically follow added/removed tickers.
+[functions.watchlist-sync]
+verify_jwt = false
