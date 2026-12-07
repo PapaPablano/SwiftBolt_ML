@@ -619,9 +619,16 @@ class UnifiedForecastProcessor:
                                             ohlc_df=ohlc_train,
                                         )
 
-                                        # Get prediction using last row of features and full OHLC history
+                                        # Build causal features for the latest bar (df.iloc[-1])
+                                        # strictly out-of-sample instead of reusing X_train.tail(1)
+                                        X_latest = baseline_prep.prepare_latest_features(
+                                            df,
+                                            sentiment_series=sentiment_series,
+                                        ).reindex(columns=X_train.columns, fill_value=0.0)
+
+                                        # Get prediction using today's latest bar and full OHLC history
                                         model_pred = ensemble.predict(
-                                            features_df=X_train.tail(1),
+                                            features_df=X_latest,
                                             ohlc_df=df,
                                         )
                                         current_model_type = "xgboost"
@@ -729,9 +736,21 @@ class UnifiedForecastProcessor:
                     if forecast_return is None and current_price:
                         forecast_return = (synth_result.target - current_price) / current_price
 
+                    # Prefer ensemble confidence when available (avoid crushing to 0.40 synthesis floor)
+                    ml_conf = ml_pred.get("confidence") if isinstance(ml_pred, dict) else None
+                    base_confidence = (
+                        float(ml_conf)
+                        if (
+                            ml_conf is not None
+                            and float(ml_conf) > 0
+                            and ml_pred.get("n_models", 0) >= 1
+                        )
+                        else float(synth_result.confidence)
+                    )
+
                     forecast = {
                         "label": synth_result.direction.lower(),
-                        "confidence": synth_result.confidence,
+                        "confidence": base_confidence,
                         "horizon": horizon_key,
                         "points": self._build_forecast_points(
                             synth_result, df["ts"].iloc[-1], horizon_days
@@ -755,7 +774,7 @@ class UnifiedForecastProcessor:
                             adjusted_confidence = self.calibrator.calibrate(adjusted_confidence)
                         adjusted_confidence *= data_quality_multiplier
                         adjusted_confidence *= sample_size_multiplier
-                        adjusted_confidence = float(np.clip(adjusted_confidence, 0.45, 0.95))
+                        adjusted_confidence = float(np.clip(adjusted_confidence, 0.35, 0.95))
 
                     forecast["confidence"] = adjusted_confidence
                     forecast["raw_confidence"] = raw_confidence
@@ -772,9 +791,14 @@ class UnifiedForecastProcessor:
                         logger.warning(f"Consensus scoring failed for {symbol} {horizon_key}: {e}")
 
                     # Quality gating + issue tracking
+                    model_agreement_val = (
+                        float(ml_pred["agreement"])
+                        if isinstance(ml_pred, dict) and ml_pred.get("agreement") is not None
+                        else float(forecast.get("model_agreement", 0.75))
+                    )
                     quality_context = {
                         "confidence": adjusted_confidence,
-                        "model_agreement": forecast.get("model_agreement", 0.75),
+                        "model_agreement": model_agreement_val,
                         "created_at": datetime.now(),
                         "conflicting_signals": 0,
                     }
@@ -802,6 +826,30 @@ class UnifiedForecastProcessor:
                             }
                         )
 
+                    # Compute realized horizon volatility for label reconciliation & quantiles
+                    close_series = pd.to_numeric(df["close"], errors="coerce").dropna()
+                    log_rets = np.log(close_series / close_series.shift(1)).dropna()
+                    daily_vol = float(log_rets.tail(20).std()) if len(log_rets) >= 5 else 0.015
+                    daily_vol = float(np.clip(daily_vol, 0.005, 0.10))
+                    h_days_synthesis = self._horizon_to_days(horizon_key)
+                    ml_vol = (
+                        float(ml_pred["forecast_volatility"])
+                        if isinstance(ml_pred, dict)
+                        and ml_pred.get("forecast_volatility") is not None
+                        and float(ml_pred["forecast_volatility"]) > 0
+                        else 0.0
+                    )
+                    horizon_vol = max(ml_vol, daily_vol * float(np.sqrt(max(1, h_days_synthesis))))
+
+                    final_target_price: float | None = None
+                    ci_lower_price: float | None = None
+                    ci_upper_price: float | None = None
+                    q10_val: float | None = None
+                    q25_val: float | None = None
+                    q50_val: float | None = None
+                    q75_val: float | None = None
+                    q90_val: float | None = None
+
                     if isinstance(forecast.get("synthesis"), dict):
                         synthesis = forecast["synthesis"]
                         synthesis["confidence_gate"] = {
@@ -810,17 +858,18 @@ class UnifiedForecastProcessor:
                             "quality": confidence_quality,
                         }
                         # Persist raw (model) confidence before overwriting with calibrated
-                        synthesis["raw_confidence"] = synthesis.get("confidence")
+                        synthesis["raw_confidence"] = raw_confidence
                         synthesis["confidence"] = forecast["confidence"]
 
-                        current_price_value = synthesis.get("current_price", current_price)
-                        model_target = synthesis.get("target", current_price_value)
+                        current_price_value = float(
+                            synthesis.get("current_price") or current_price or 0.0
+                        )
+                        model_target = float(synthesis.get("target") or current_price_value)
                         base_return = forecast.get("forecast_return")
-                        if base_return is None and current_price_value:
+                        if base_return is None and current_price_value > 0:
                             base_return = (model_target - current_price_value) / current_price_value
                         base_return = float(base_return or 0.0)
 
-                        h_days_synthesis = self._horizon_to_days(horizon_key)
                         horizon_weight = min(h_days_synthesis / 20.0, 1.0)
 
                         # Multi-timeframe consensus adjustment
@@ -857,19 +906,88 @@ class UnifiedForecastProcessor:
                             current_price_value,
                         )
 
-                        synthesis["target"] = round(float(adjusted_target), 2)
+                        final_target_price = round(float(adjusted_target), 2)
+                        synthesis["target"] = final_target_price
                         if synthesis.get("tp1") is not None:
-                            synthesis["tp1"] = round(float(adjusted_target), 2)
+                            synthesis["tp1"] = final_target_price
 
                         for point in forecast.get("points", []):
                             if point.get("type") == "target":
-                                point["value"] = round(float(adjusted_target), 2)
-                                point["price"] = round(float(adjusted_target), 2)
+                                point["value"] = final_target_price
+                                point["price"] = final_target_price
 
-                        if current_price_value:
-                            forecast["forecast_return"] = float(
+                        if current_price_value > 0:
+                            final_return = float(
                                 (adjusted_target - current_price_value) / current_price_value
                             )
+                            forecast["forecast_return"] = final_return
+
+                            # Reconcile directional label with final_return using a
+                            # volatility-scaled neutral deadzone so label & return never contradict.
+                            deadzone = max(0.002, 0.15 * horizon_vol)
+                            if final_return > deadzone:
+                                forecast["label"] = "bullish"
+                            elif final_return < -deadzone:
+                                forecast["label"] = "bearish"
+                            else:
+                                forecast["label"] = "neutral"
+                            synthesis["direction"] = forecast["label"]
+
+                            # Distribution quantiles & 80% prediction interval around target
+                            q50_val = final_target_price
+                            q25_val = round(
+                                max(
+                                    0.01, final_target_price * float(np.exp(-0.6745 * horizon_vol))
+                                ),
+                                2,
+                            )
+                            q75_val = round(
+                                final_target_price * float(np.exp(0.6745 * horizon_vol)),
+                                2,
+                            )
+                            q10_val = round(
+                                max(
+                                    0.01, final_target_price * float(np.exp(-1.2816 * horizon_vol))
+                                ),
+                                2,
+                            )
+                            q90_val = round(
+                                final_target_price * float(np.exp(1.2816 * horizon_vol)),
+                                2,
+                            )
+                            ci_lower_price = q10_val
+                            ci_upper_price = q90_val
+
+                    # Extract ensemble telemetry from ml_pred
+                    ensemble_weights = ml_pred.get("weights") if isinstance(ml_pred, dict) else None
+                    n_models_val = (
+                        int(ml_pred["n_models"])
+                        if isinstance(ml_pred, dict) and ml_pred.get("n_models") is not None
+                        else None
+                    )
+                    ensemble_type_val: str | None = None
+                    if isinstance(ensemble_weights, dict) and ensemble_weights:
+                        active_models = [
+                            str(k).upper()
+                            for k, w in ensemble_weights.items()
+                            if w is not None and float(w) > 0
+                        ]
+                        if active_models:
+                            ensemble_type_val = "+".join(active_models)
+                    component_preds = (
+                        ml_pred.get("component_predictions") if isinstance(ml_pred, dict) else None
+                    )
+                    model_preds_map: dict[str, Any] | None = None
+                    model_confs_map: dict[str, Any] | None = None
+                    if isinstance(component_preds, dict) and component_preds:
+                        model_preds_map = {
+                            k: (v.get("label") if isinstance(v, dict) else v)
+                            for k, v in component_preds.items()
+                        }
+                        model_confs_map = {
+                            k: (v.get("confidence") if isinstance(v, dict) else None)
+                            for k, v in component_preds.items()
+                        }
 
                     result["forecasts"][horizon] = forecast
 
@@ -886,15 +1004,32 @@ class UnifiedForecastProcessor:
                             supertrend_data=supertrend_data,
                             quality_score=quality_score,
                             quality_issues=quality_issues,
+                            model_agreement=model_agreement_val,
                             synthesis_data=forecast.get("synthesis"),
+                            model_predictions=model_preds_map,
+                            model_confidences=model_confs_map,
+                            ensemble_method="simple_avg" if (n_models_val or 0) <= 2 else "ridge",
+                            ensemble_weights=ensemble_weights,
+                            confidence_source="ensemble_calibrated",
                             timeframe="d1",
                             model_type=current_model_type,
+                            target_price=final_target_price,
+                            ci_lower=ci_lower_price,
+                            ci_upper=ci_upper_price,
+                            ensemble_type=ensemble_type_val,
+                            n_models=n_models_val,
+                            q10=q10_val,
+                            q25=q25_val,
+                            q50=q50_val,
+                            q75=q75_val,
+                            q90=q90_val,
                         )
                         self.metrics["db_writes"] += 1
                         logger.info(
                             f"Saved {horizon_key} forecast for {symbol}: "
                             f"{forecast['label'].upper()} "
-                            f"({forecast['confidence']:.0%} conf, source={weight_source})"
+                            f"({forecast['confidence']:.0%} conf, target={final_target_price}, "
+                            f"CI=[{ci_lower_price}, {ci_upper_price}], source={weight_source})"
                         )
                     else:
                         self.metrics["db_writes"] += 2  # Both models saved in loop

@@ -155,6 +155,23 @@ class BaselineForecaster:
 
         return X, y
 
+    def prepare_latest_features(
+        self,
+        df: pd.DataFrame,
+        sentiment_series: pd.Series | None = None,
+    ) -> pd.DataFrame:
+        """Compute causal features for the most recent bar (strictly out-of-sample).
+
+        Unlike ``prepare_training_data`` (which truncates the last ``horizon_days``
+        bars because future realized labels do not exist yet), this builds the
+        exact same feature vector for ``df.iloc[-1]`` so live inference runs on
+        today's bar rather than an in-sample bar from ``horizon_days`` ago.
+        """
+        df_feat = compute_simplified_features(df.copy(), sentiment_series=sentiment_series)
+        engineer = TemporalFeatureEngineer()
+        latest_features = engineer.add_features_to_point(df_feat, len(df_feat) - 1)
+        return pd.DataFrame([latest_features])
+
     def prepare_training_data_binary(
         self,
         df: pd.DataFrame,
