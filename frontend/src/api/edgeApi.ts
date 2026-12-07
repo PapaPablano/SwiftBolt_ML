@@ -331,3 +331,22 @@ export async function fetchDataHealth(
   if (Array.isArray(data)) return data;
   return data.results ?? data.health ?? [];
 }
+
+export interface WatchlistSyncResponse {
+  watchlist_id: string;
+  symbols: string[];
+  added?: string[];
+  removed?: string[];
+}
+
+export async function fetchSyncedWatchlist(): Promise<string[]> {
+  const data = await edgeFetch<WatchlistSyncResponse>('/watchlist-sync');
+  return Array.isArray(data.symbols) ? data.symbols : [];
+}
+
+export async function syncWatchlist(symbols: string[]): Promise<WatchlistSyncResponse> {
+  return edgeFetch<WatchlistSyncResponse>('/watchlist-sync', {
+    method: 'PUT',
+    body: JSON.stringify({ symbols }),
+  });
+}

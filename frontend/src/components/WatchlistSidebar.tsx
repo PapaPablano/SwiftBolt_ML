@@ -3,6 +3,7 @@ import {
   fetchMarketStatus,
   fetchQuotes,
   searchSymbols,
+  syncWatchlist,
   type QuoteItem,
   type SymbolSearchItem,
 } from '../api/edgeApi';
@@ -42,13 +43,22 @@ export function WatchlistSidebar({
   const [searchResults, setSearchResults] = useState<SymbolSearchItem[]>([]);
   const [searching, setSearching] = useState(false);
 
-  // Persist watchlist
+  // Persist watchlist locally and sync to Supabase watchlist_items so scheduled
+  // ML & data pipelines dynamically track added/removed symbols.
   useEffect(() => {
     try {
       localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlist));
     } catch {
       // ignore storage errors
     }
+
+    const timer = setTimeout(() => {
+      syncWatchlist(watchlist).catch(() => {
+        // non-fatal when offline
+      });
+    }, 400);
+
+    return () => clearTimeout(timer);
   }, [watchlist]);
 
   // Fetch market status & quotes
