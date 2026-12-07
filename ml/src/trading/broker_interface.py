@@ -144,6 +144,7 @@ class BrokerInterface(ABC):
         take_profit: Optional[float] = None,
         order_type: str = "market",
         client_order_id: Optional[str] = None,
+        limit_price: Optional[float] = None,
     ) -> OrderResult:
         """Submit an order with optional stop-loss, take-profit, and idempotency key."""
         order_id = self.submit_order(symbol=symbol, quantity=quantity, order_type=order_type)
@@ -277,6 +278,7 @@ class AlpacaBroker(BrokerInterface):
         take_profit: Optional[float] = None,
         order_type: str = "market",
         client_order_id: Optional[str] = None,
+        limit_price: Optional[float] = None,
     ) -> OrderResult:
         """Submit a market or bracket order via Alpaca /v2/orders."""
         sym = symbol.upper()
@@ -292,6 +294,8 @@ class AlpacaBroker(BrokerInterface):
             "type": order_type,
             "time_in_force": "day",
         }
+        if order_type.lower() == "limit" and limit_price is not None:
+            payload["limit_price"] = str(round(limit_price, 2))
         if client_order_id:
             payload["client_order_id"] = client_order_id[:48]
         if stop_loss is not None and take_profit is not None:
@@ -517,8 +521,9 @@ class TradeStationBroker(BrokerInterface):
         take_profit: Optional[float] = None,
         order_type: str = "market",
         client_order_id: Optional[str] = None,
+        limit_price: Optional[float] = None,
     ) -> OrderResult:
-        """Submit a TradeStation market order with optional OSO bracket orders."""
+        """Submit a TradeStation market/limit order with optional OSO bracket orders."""
         sym = symbol.upper()
         if quantity == 0:
             raise ValueError("Order quantity cannot be zero")
@@ -538,6 +543,8 @@ class TradeStationBroker(BrokerInterface):
             "TimeInForce": {"Duration": "DAY"},
             "Route": "Intelligent",
         }
+        if ts_order_type == "Limit" and limit_price is not None:
+            payload["LimitPrice"] = str(round(limit_price, 2))
 
         if stop_loss is not None and take_profit is not None:
             exit_action = "SELL" if is_buy else "BUYTOCOVER"

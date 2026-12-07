@@ -59,6 +59,8 @@ class BotConfig:
     dry_run: bool = False
     ignore_market_hours: bool = False
     primary_broker: str = "alpaca"
+    use_marketable_limit: bool = False
+    limit_slippage_bps: float = 15.0
 
 
 @dataclass
@@ -447,12 +449,26 @@ class TradingBot:
                     horizon=self.config.horizon,
                     bucket=bucket,
                 )
+                order_type = "market"
+                limit_price: Optional[float] = None
+                if self.config.use_marketable_limit:
+                    order_type = "limit"
+                    slip = self.config.limit_slippage_bps / 10_000.0
+                    if signed_qty > 0:
+                        ref = quote.ask if quote.ask > 0 else price
+                        limit_price = round(ref * (1.0 + slip), 2)
+                    else:
+                        ref = quote.bid if quote.bid > 0 else price
+                        limit_price = round(ref * (1.0 - slip), 2)
+
                 order = self.broker.submit_bracket_order(
                     symbol=symbol,
                     quantity=signed_qty,
                     stop_loss=stop_loss,
                     take_profit=take_profit,
+                    order_type=order_type,
                     client_order_id=client_order_id,
+                    limit_price=limit_price,
                 )
                 open_count += 1
                 positions[symbol] = signed_qty
