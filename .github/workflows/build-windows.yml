@@ -45,9 +45,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Run frontend unit tests
-        continue-on-error: true
-        run: npm test -- --watchAll=false
+      - name: Run frontend unit tests (Vitest)
+        run: npm test
 
       - name: Build Tauri Windows installers
         env:

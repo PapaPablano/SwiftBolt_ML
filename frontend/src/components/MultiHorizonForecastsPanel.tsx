@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   fetchMultiHorizonForecasts,
   type ForecastDirection,
   type HorizonMode,
-  type MultiHorizonForecastResponse,
 } from '../api/edgeApi';
 
 interface MultiHorizonForecastsPanelProps {
@@ -34,27 +34,19 @@ function formatPct(value: number | null | undefined): string {
 
 export function MultiHorizonForecastsPanel({ symbol }: MultiHorizonForecastsPanelProps) {
   const [mode, setMode] = useState<HorizonMode>('consensus');
-  const [data, setData] = useState<MultiHorizonForecastResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchMultiHorizonForecasts(symbol, mode);
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load forecasts');
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [symbol, mode]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const {
+    data = null,
+    isFetching: loading,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: ['multi-horizon-forecasts', symbol, mode],
+    queryFn: () => fetchMultiHorizonForecasts(symbol, mode),
+  });
+  const error = queryError instanceof Error ? queryError.message : null;
+  const load = () => {
+    void refetch();
+  };
 
   return (
     <div className="space-y-6">

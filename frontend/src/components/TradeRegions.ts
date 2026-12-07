@@ -5,7 +5,7 @@
  * Each trade gets a green (win) or red (loss) shaded region between
  * entry and exit prices/dates.
  */
-import type { IChartApi, ISeriesApi } from 'lightweight-charts';
+import { LineSeries, type IChartApi, type ISeriesApi } from 'lightweight-charts';
 
 export interface TradeRegionData {
   entryTime: string;
@@ -62,7 +62,7 @@ export class TradeRegionManager {
       const areaColor = trade.isWin ? WIN_COLOR : LOSS_COLOR;
 
       try {
-        const lineSeries = this.chart.addLineSeries({
+        const lineSeries = this.chart.addSeries(LineSeries, {
           color,
           lineWidth: 1,
           lineStyle: 2, // Dashed
