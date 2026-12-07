@@ -151,6 +151,7 @@ class FallbackBroker(BrokerInterface):
         take_profit: Optional[float] = None,
         order_type: str = "market",
         client_order_id: Optional[str] = None,
+        limit_price: Optional[float] = None,
     ) -> OrderResult:
         sym = symbol.upper()
 
@@ -183,6 +184,7 @@ class FallbackBroker(BrokerInterface):
                 take_profit=take_profit,
                 order_type=order_type,
                 client_order_id=client_order_id,
+                limit_price=limit_price,
             ),
         )
         self.position_broker_map[sym] = result.broker
