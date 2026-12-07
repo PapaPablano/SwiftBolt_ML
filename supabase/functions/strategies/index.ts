@@ -20,6 +20,7 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
   errorResponse,
+  getCorsHeaders,
   handleCorsOptions,
   jsonResponse,
 } from "../_shared/cors.ts";
@@ -82,30 +83,43 @@ serve(async (req) => {
   const strategyId = url.searchParams.get("id");
   const action = url.searchParams.get("action");
 
+  let res: Response;
   try {
     switch (req.method) {
       case "GET":
-        return await handleGet(supabase, userId, strategyId, url);
+        res = await handleGet(supabase, userId, strategyId, url);
+        break;
 
       case "POST":
         if (action === "duplicate") {
-          return await handleDuplicate(supabase, userId, req);
+          res = await handleDuplicate(supabase, userId, req);
+        } else {
+          res = await handleCreate(supabase, userId, req);
         }
-        return await handleCreate(supabase, userId, req);
+        break;
 
       case "PUT":
-        return await handleUpdate(supabase, userId, req, strategyId);
+        res = await handleUpdate(supabase, userId, req, strategyId);
+        break;
 
       case "DELETE":
-        return await handleDelete(supabase, userId, strategyId);
+        res = await handleDelete(supabase, userId, strategyId);
+        break;
 
       default:
-        return errorResponse("Method not allowed", 405);
+        res = errorResponse("Method not allowed", 405, origin);
+        break;
     }
   } catch (err) {
     console.error("[strategies] Unexpected error:", err);
-    return errorResponse("An internal error occurred", 500);
+    res = errorResponse("An internal error occurred", 500, origin);
   }
+
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(getCorsHeaders(origin))) {
+    headers.set(k, v);
+  }
+  return new Response(res.body, { status: res.status, headers });
 });
 
 /** Apply user_id filter: IS NULL for anon, = userId for authenticated. */

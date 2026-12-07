@@ -6,6 +6,7 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
   errorResponse,
+  getCorsHeaders,
   handleCorsOptions,
   jsonResponse,
 } from "../_shared/cors.ts";
@@ -18,6 +19,14 @@ serve(async (req: Request): Promise<Response> => {
     return handleCorsOptions(origin);
   }
 
+  const withCors = (res: Response): Response => {
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(getCorsHeaders(origin))) {
+      headers.set(k, v);
+    }
+    return new Response(res.body, { status: res.status, headers });
+  };
+
   const supabase = getSupabaseClient();
 
   const authHeader = req.headers.get("Authorization") ?? "";
@@ -25,10 +34,7 @@ serve(async (req: Request): Promise<Response> => {
     authHeader.replace("Bearer ", ""),
   );
   if (authError || !user) {
-    return new Response(JSON.stringify({ error: "Authentication required" }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
+    return withCors(errorResponse("Authentication required", 401, origin));
   }
   const userId = user.id;
 
@@ -37,20 +43,20 @@ serve(async (req: Request): Promise<Response> => {
 
   try {
     if (req.method === "POST") {
-      return await handleQueueBacktest(supabase, userId, req, origin);
+      return withCors(await handleQueueBacktest(supabase, userId, req, origin));
     }
 
     if (req.method === "GET") {
       if (jobId) {
-        return await handleGetJob(supabase, userId, jobId, origin);
+        return withCors(await handleGetJob(supabase, userId, jobId, origin));
       }
-      return await handleListJobs(supabase, userId, url, origin);
+      return withCors(await handleListJobs(supabase, userId, url, origin));
     }
 
-    return errorResponse("Method not allowed", 405, origin);
+    return withCors(errorResponse("Method not allowed", 405, origin));
   } catch (err) {
     console.error("[strategy-backtest] Unexpected error:", err);
-    return errorResponse("An internal error occurred", 500, origin);
+    return withCors(errorResponse("An internal error occurred", 500, origin));
   }
 });
 
