@@ -38,7 +38,7 @@ import { ForecastOverlay } from '../types/chart';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { SupportResistanceData } from '../hooks/useIndicators';
 
-const SUPABASE_URL = 'https://cygflaemtmwiwaviclks.supabase.co';
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://teszsnoothxfmqraicaj.supabase.co';
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
 const supabase = SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 

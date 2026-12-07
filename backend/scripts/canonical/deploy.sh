@@ -41,7 +41,7 @@ SPECIFIC_FUNCTION=""
 DRY_RUN=false
 
 # Project reference (can be overridden by environment)
-PROJECT_REF="${SUPABASE_PROJECT_REF:-cygflaemtmwiwaviclks}"
+PROJECT_REF="${SUPABASE_PROJECT_REF:-teszsnoothxfmqraicaj}"
 
 # =============================================================================
 # HELPER FUNCTIONS
@@ -85,7 +85,7 @@ Examples:
     $(basename "$0") --function seed-symbols  # Deploy specific function
 
 Environment Variables:
-    SUPABASE_PROJECT_REF    Project reference (default: cygflaemtmwiwaviclks)
+    SUPABASE_PROJECT_REF    Project reference (default: teszsnoothxfmqraicaj)
 EOF
     exit 0
 }

@@ -11,11 +11,11 @@
 name: Hourly Canary (15m->1h)
 
 on:
-  # Predict: 15-min cadence (5 min after each quarter-hour bar close). 15:05..22:50 UTC
+  # Predict: hourly cadence (throttled from 15-min for Supabase Free tier). 15:05..21:05 UTC
   # Hourly summary: 10 min after each :30 bar close. 15:40..20:40 UTC => validate :30 bar in ET (infer-target)
   # EOD summary: after regular close. 21:10 UTC
   schedule:
-    - cron: "5,20,35,50 15-22 * * 1-5"
+    - cron: "5 15-21 * * 1-5"
     - cron: "40 15-20 * * 1-5"
     - cron: "10 21 * * 1-5"
 

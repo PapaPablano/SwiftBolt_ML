@@ -36,7 +36,7 @@ SEED_SYMBOLS=false
 VERIFY_ONLY=false
 
 # Supabase configuration
-PROJECT_REF="${SUPABASE_PROJECT_REF:-cygflaemtmwiwaviclks}"
+PROJECT_REF="${SUPABASE_PROJECT_REF:-teszsnoothxfmqraicaj}"
 SUPABASE_URL="${SUPABASE_URL:-https://${PROJECT_REF}.supabase.co}"
 
 # =============================================================================
