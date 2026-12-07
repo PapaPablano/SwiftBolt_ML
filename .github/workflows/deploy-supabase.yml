@@ -20,6 +20,10 @@ on:
   # Manual trigger: allows deployment without waiting for CI (use with caution)
   workflow_dispatch:
 
+concurrency:
+  group: deploy-supabase-production
+  cancel-in-progress: false
+
 jobs:
   # ===========================================================================
   # DEPLOYMENT SCOPE — skip if no Supabase files changed
@@ -234,7 +238,7 @@ jobs:
 
     - name: Validate OHLCV data is non-empty
       run: |
-        OHLCV_LEN=$(jq '.ohlcv | length // 0' /tmp/chart_response.json 2>/dev/null || echo 0)
+        OHLCV_LEN=$(jq '(.bars // .ohlcv) | length // 0' /tmp/chart_response.json 2>/dev/null || echo 0)
 
         if [ "$OHLCV_LEN" -lt 1 ]; then
           echo "❌ Smoke test failed: ohlcv array is empty or missing"
