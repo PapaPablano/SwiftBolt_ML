@@ -18,6 +18,11 @@ DEFAULT_FALLBACK_SYMBOLS: list[str] = [
     "TSLA",
     "SPY",
     "QQQ",
+    "CRWD",
+    "MU",
+    "PLTR",
+    "AMD",
+    "GOOG",
 ]
 
 
