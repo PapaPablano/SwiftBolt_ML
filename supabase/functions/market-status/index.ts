@@ -4,8 +4,15 @@ import { MarketIntelligence } from "../_shared/services/market-intelligence.ts";
 import { AlpacaClient } from "../_shared/providers/alpaca-client.ts";
 import { TokenBucketRateLimiter } from "../_shared/rate-limiter/token-bucket.ts";
 import { MemoryCache } from "../_shared/cache/memory-cache.ts";
+import { getCorsHeaders, handlePreflight } from "../_shared/cors.ts";
 
 serve(async (req) => {
+  const origin = req.headers.get("origin");
+  if (req.method === "OPTIONS") {
+    return handlePreflight(origin);
+  }
+  const corsHeaders = getCorsHeaders(origin);
+
   try {
     const url = new URL(req.url);
     const symbol = url.searchParams.get("symbol");
@@ -65,7 +72,10 @@ serve(async (req) => {
           cashAmount: action.cash_amount,
         })),
       }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
+      {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
     );
   } catch (error) {
     console.error("[market-status] Error:", error);
@@ -73,7 +83,10 @@ serve(async (req) => {
       JSON.stringify({
         error: error instanceof Error ? error.message : "Unknown error",
       }),
-      { status: 500, headers: { "Content-Type": "application/json" } },
+      {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
     );
   }
 });

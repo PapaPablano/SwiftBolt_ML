@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
+import { getCorsHeaders, handlePreflight } from "../_shared/cors.ts";
 import { getSupabaseClient } from "../_shared/supabase-client.ts";
 
 type HorizonMode = "timeframe" | "horizon" | "consensus";
@@ -120,6 +121,20 @@ const DEFAULT_MODE: HorizonMode = "timeframe";
 const TIMEFRAME_ORDER = ["m15", "h1", "h4", "d1", "w1"];
 
 serve(async (req) => {
+  const origin = req.headers.get("origin");
+  if (req.method === "OPTIONS") {
+    return handlePreflight(origin);
+  }
+  const corsHeaders = getCorsHeaders(origin);
+  const res = await handleForecastRequest(req);
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(corsHeaders)) {
+    headers.set(k, v);
+  }
+  return new Response(res.body, { status: res.status, headers });
+});
+
+async function handleForecastRequest(req: Request): Promise<Response> {
   try {
     if (req.method !== "GET") {
       return jsonResponse({ error: "Method not allowed" }, 405);
@@ -243,7 +258,7 @@ serve(async (req) => {
     console.error("[get-multi-horizon-forecasts] unexpected error", error);
     return jsonResponse({ error: "Unexpected server error" }, 500);
   }
-});
+}
 
 function buildTimeframeGroups(rows: TimeframeForecastRow[]): TimeframeGroup[] {
   const grouped = new Map<string, TimeframeGroup>();
