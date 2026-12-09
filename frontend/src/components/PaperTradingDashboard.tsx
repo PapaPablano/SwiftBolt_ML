@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { TrendingUp, TrendingDown, DollarSign, Target, AlertCircle, RefreshCw } from 'lucide-react';
+import { TrendingUp, TrendingDown, DollarSign, Target, AlertCircle, RefreshCw, LogIn } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import LoginModal from './LoginModal';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -69,6 +70,7 @@ interface PaperTradingDashboardProps {
   strategyId?: string;
   onRefresh?: () => void;
   autoRefreshInterval?: number; // milliseconds
+  onOpenLogin?: () => void;
 }
 
 // ============================================================================
@@ -425,14 +427,24 @@ export const PaperTradingDashboard: React.FC<PaperTradingDashboardProps> = ({
   strategyId,
   onRefresh,
   autoRefreshInterval = 60000, // Default: 1 minute
+  onOpenLogin,
 }) => {
   const [positions, setPositions] = useState<PaperPosition[]>([]);
   const [trades, setTrades] = useState<PaperTrade[]>([]);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [localLoginOpen, setLocalLoginOpen] = useState(false);
   const visibleRef = useRef(true);
   const { session } = useAuth();
+
+  const handleOpenLogin = () => {
+    if (onOpenLogin) {
+      onOpenLogin();
+    } else {
+      setLocalLoginOpen(true);
+    }
+  };
 
   // Calculate metrics from live trade data
   const metrics = useMemo(() => calculateMetrics(trades), [trades]);
@@ -525,26 +537,52 @@ export const PaperTradingDashboard: React.FC<PaperTradingDashboardProps> = ({
             <p className="text-sm text-gray-400">Last refreshed: {lastRefresh.toLocaleTimeString()}</p>
           </div>
         </div>
-        <button
-          onClick={handleRefresh}
-          disabled={isLoading}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all ${
-            isLoading
-              ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
-              : 'bg-blue-600 text-white hover:bg-blue-700'
-          }`}
-        >
-          <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
-          {isLoading ? 'Refreshing...' : 'Refresh'}
-        </button>
+        <div className="flex items-center gap-2">
+          {!session?.access_token && (
+            <button
+              onClick={handleOpenLogin}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium bg-purple-600 text-white hover:bg-purple-700 transition-all"
+            >
+              <LogIn size={18} />
+              Sign In
+            </button>
+          )}
+          <button
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all ${
+              isLoading
+                ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                : 'bg-blue-600 text-white hover:bg-blue-700'
+            }`}
+          >
+            <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
+            {isLoading ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
-      {/* Error Banner */}
+      {/* Error / Sign-In Banner */}
       {error && (
-        <div className="p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-sm text-red-400">
-          <AlertCircle size={16} className="flex-shrink-0" />
-          {error}
+        <div className="p-3 bg-red-900/30 border border-red-800 rounded-lg flex flex-wrap items-center justify-between gap-3 text-sm text-red-400">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+          {!session?.access_token && (
+            <button
+              onClick={handleOpenLogin}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors"
+            >
+              <LogIn size={14} />
+              Sign In / Create Account
+            </button>
+          )}
         </div>
+      )}
+
+      {!onOpenLogin && (
+        <LoginModal open={localLoginOpen} onClose={() => setLocalLoginOpen(false)} />
       )}
 
       {/* Performance Metrics */}
