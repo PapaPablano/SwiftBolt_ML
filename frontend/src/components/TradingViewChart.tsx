@@ -125,8 +125,8 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   // Bumped every 60s during market hours to trigger partial-candle re-fetch
   const [pollTick, setPollTick] = useState(0);
 
-  // WebSocket for real-time updates
-  const { isConnected, lastUpdate, error: wsError } = useWebSocket(symbol, horizon);
+  // WebSocket for real-time updates (opt-in via VITE_WS_URL; default mode uses Supabase HTTPS polling)
+  const { isConnected, isEnabled: wsEnabled, lastUpdate, error: wsError } = useWebSocket(symbol, horizon);
 
   // ── Partial candle polling ────────────────────────────────────────────────
   // During market hours, re-fetch every 60s so d1/w1/h1/h4 show the
@@ -747,11 +747,11 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
           <div className="flex items-center gap-2">
             <div
               className={`h-2 w-2 rounded-full ${
-                isConnected ? 'animate-pulse bg-green-500' : 'bg-red-500'
+                !wsEnabled || isConnected ? 'animate-pulse bg-green-500' : 'bg-red-500'
               }`}
             />
             <span className="text-sm text-gray-400">
-              {isConnected ? 'Live' : 'Disconnected'}
+              {!wsEnabled ? 'Live (Supabase)' : isConnected ? 'Live' : 'Disconnected'}
             </span>
           </div>
 
@@ -797,8 +797,8 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
         </div>
       )}
 
-      {/* WebSocket error */}
-      {wsError && (
+      {/* WebSocket error (only when VITE_WS_URL is explicitly configured) */}
+      {wsEnabled && wsError && (
         <div className="mb-2 rounded bg-yellow-900/50 p-2 text-sm text-yellow-200">
           ⚠️ WebSocket: {wsError}
         </div>

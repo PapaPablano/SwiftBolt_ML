@@ -17,12 +17,13 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { WebSocketUpdate } from '../types/chart';
 
-const WS_BASE_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8000';
+const WS_BASE_URL = (import.meta.env.VITE_WS_URL || '').trim();
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
 interface UseWebSocketReturn {
   isConnected: boolean;
+  isEnabled: boolean;
   lastUpdate: WebSocketUpdate | null;
   error: string | null;
   reconnect: () => void;
@@ -32,6 +33,7 @@ export function useWebSocket(
   symbol: string,
   horizon: string
 ): UseWebSocketReturn {
+  const isEnabled = WS_BASE_URL.length > 0;
   const [isConnected, setIsConnected] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<WebSocketUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,12 @@ export function useWebSocket(
   const reconnectAttemptsRef = useRef(0);
 
   const connect = useCallback(() => {
+    if (!isEnabled) {
+      setIsConnected(false);
+      setError(null);
+      return;
+    }
+
     // Clear any existing connection
     if (wsRef.current) {
       wsRef.current.close();
@@ -101,9 +109,15 @@ export function useWebSocket(
     };
 
     wsRef.current = ws;
-  }, [symbol, horizon]);
+  }, [isEnabled, symbol, horizon]);
 
   useEffect(() => {
+    if (!isEnabled) {
+      setIsConnected(false);
+      setError(null);
+      return;
+    }
+
     connect();
 
     return () => {
@@ -116,10 +130,11 @@ export function useWebSocket(
         clearTimeout(reconnectTimeoutRef.current);
       }
     };
-  }, [connect]);
+  }, [connect, isEnabled]);
 
   return {
     isConnected,
+    isEnabled,
     lastUpdate,
     error,
     reconnect: connect,

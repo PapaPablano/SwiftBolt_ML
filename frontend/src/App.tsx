@@ -21,6 +21,8 @@ import { MultiHorizonForecastsPanel } from './components/MultiHorizonForecastsPa
 import { OptionsChainPanel } from './components/OptionsChainPanel';
 import { SurfacesPanel } from './components/SurfacesPanel';
 import { DataHealthPanel } from './components/DataHealthPanel';
+import LoginModal from './components/LoginModal';
+import { useAuth } from './contexts/AuthContext';
 import { useEmbeddedSymbol } from './hooks/useEmbeddedSymbol';
 
 // ---------------------------------------------------------------------------
@@ -114,6 +116,8 @@ function App() {
   const [customTicker, setCustomTicker] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedHorizon, setSelectedHorizon] = useState('1D');
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const { user, signOut } = useAuth();
   const [startDate, setStartDate] = useState<Date>(() => {
     const d = new Date();
     d.setFullYear(d.getFullYear() - 1);
@@ -129,7 +133,7 @@ function App() {
   const daysFromRange = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
 
   const tabNav = (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       {(
         [
           'charts',
@@ -172,6 +176,26 @@ function App() {
           </button>
         );
       })}
+      {user ? (
+        <div className="ml-1 flex items-center gap-1.5 pl-2 border-l border-gray-700">
+          <span className="text-xs text-gray-300 max-w-[140px] truncate" title={user.email ?? ''}>
+            {user.email}
+          </span>
+          <button
+            onClick={() => void signOut()}
+            className="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-700 bg-gray-800 text-gray-300 hover:text-white hover:bg-gray-700 transition-colors"
+          >
+            Sign Out
+          </button>
+        </div>
+      ) : (
+        <button
+          onClick={() => setLoginModalOpen(true)}
+          className="ml-1 px-2.5 py-1.5 text-xs font-medium rounded border border-blue-500/60 bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white transition-colors"
+        >
+          Sign In
+        </button>
+      )}
     </div>
   );
 
@@ -195,7 +219,7 @@ function App() {
       return <RecommendationsPanel />;
     }
     if (activeTab === 'paper-trading') {
-      return <PaperTradingDashboard />;
+      return <PaperTradingDashboard onOpenLogin={() => setLoginModalOpen(true)} />;
     }
     if (activeTab === 'live-trading') {
       return <LiveTradingDashboard onBack={() => setActiveTab('charts')} />;
@@ -228,6 +252,7 @@ function App() {
             <div className="mx-auto max-w-7xl">{renderNonChartTab()}</div>
           </main>
         </div>
+        <LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
       </div>
     );
   }
@@ -499,6 +524,7 @@ function App() {
         </div>
       </div>
     </div>
+    <LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
     </div>
   );
 }
