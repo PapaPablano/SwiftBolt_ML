@@ -520,7 +520,7 @@ function App() {
 
         {/* Footer */}
         <div className="mt-6 text-center text-xs text-gray-600">
-          SwiftBolt ML | Windows Desktop Workstation
+          SwiftBolt ML v1.0.1 | Windows Desktop Workstation
         </div>
       </div>
     </div>
