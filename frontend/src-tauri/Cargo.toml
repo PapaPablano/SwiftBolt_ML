@@ -1,6 +1,6 @@
 [package]
 name = "swiftbolt-ml"
-version = "1.0.0"
+version = "1.0.1"
 description = "SwiftBolt ML Desktop Workstation (Windows)"
 authors = ["SwiftBolt ML"]
 edition = "2021"

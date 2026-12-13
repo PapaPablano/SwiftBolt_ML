@@ -1,6 +1,6 @@
 {
   "name": "swiftbolt-forecast-charts",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Real-time forecast charts using TradingView Lightweight Charts",
   "type": "module",
   "scripts": {
